@@ -39,11 +39,34 @@ export const updateUser = async (db: DrizzleDb, id: number, input: UserUpdateInp
     data.mustChangePassword = true
   }
 
+  // After the hash above, which awaits: nothing can change the admins between this
+  // check and the write.
+  if (input.role === 'user') requireOtherAdmin(db, id)
+
   const row = Object.keys(data).length > 0 ? repo.updateUser(db, id, data) : existing
   return toDto(row)
 }
 
+// Without an admin nobody can reach the admin pages again, and setup does not
+// reopen while any user exists. Returns another admin's id.
+const requireOtherAdmin = (db: DrizzleDb, id: number): number => {
+  const other = repo.findOtherAdminId(db, id)
+  if (other === undefined) {
+    throw new TRPCError({ code: 'CONFLICT', message: 'This is the only admin. Make someone else an admin first.' })
+  }
+  return other
+}
+
+// The user's items are kept and handed to a remaining admin: `items.created_by` is
+// required and has no ON DELETE action, so a row still naming the user blocks the
+// delete.
 export const deleteUser = (db: DrizzleDb, id: number): { ok: true } => {
-  if (!repo.deleteUser(db, id)) throw new TRPCError({ code: 'NOT_FOUND' })
+  if (!repo.findById(db, id)) throw new TRPCError({ code: 'NOT_FOUND' })
+  const heir = requireOtherAdmin(db, id)
+  db.transaction((tx) => {
+    const t = tx as unknown as DrizzleDb
+    repo.reassignItems(t, id, heir)
+    repo.deleteUser(t, id)
+  })
   return { ok: true }
 }

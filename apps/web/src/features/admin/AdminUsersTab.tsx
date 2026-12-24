@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trpc } from '../../api/trpc'
 import type { Role } from '@homebox/shared'
-import { Button, Card, Field, Input, Select } from '../../ui'
+import { Button, Card, Field, Input, LoadError, Select } from '../../ui'
 
 // A generated one-time value for the "reset password" action. Reuse the create
 // flow's temp-password banner so the admin can copy it to the user.
@@ -20,7 +20,7 @@ const generateTempPassword = () => {
 export function AdminUsersTab() {
   const utils = trpc.useUtils()
   const { t } = useTranslation()
-  const { data: users, isLoading } = trpc.users.list.useQuery()
+  const { data: users, isLoading, error } = trpc.users.list.useQuery()
 
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -54,8 +54,10 @@ export function AdminUsersTab() {
     await utils.users.list.invalidate()
   }
 
-  const deleteUser = (id: number) =>
+  const deleteUser = (id: number, userName: string) => {
+    if (!window.confirm(t('admin.users.removeConfirm', { name: userName }))) return
     remove.mutate({ id }, { onSuccess: () => void utils.users.list.invalidate() })
+  }
 
   return (
     <div className="space-y-6">
@@ -113,6 +115,10 @@ export function AdminUsersTab() {
         </Card>
       )}
 
+      <LoadError error={error} />
+      {update.error && <p role="alert" className="text-danger">{update.error.message}</p>}
+      {remove.error && <p role="alert" className="text-danger">{remove.error.message}</p>}
+
       {isLoading ? (
         <p>Loading…</p>
       ) : (
@@ -149,14 +155,14 @@ export function AdminUsersTab() {
                   type="button"
                   size="sm"
                   variant="danger"
-                  onClick={() => deleteUser(u.id)}
+                  onClick={() => deleteUser(u.id, u.name)}
                 >
                   {t('admin.users.remove')}
                 </Button>
               </span>
             </li>
           ))}
-          {(users ?? []).length === 0 && <li>{t('admin.users.empty')}</li>}
+          {users?.length === 0 && <li>{t('admin.users.empty')}</li>}
         </ul>
       )}
     </div>

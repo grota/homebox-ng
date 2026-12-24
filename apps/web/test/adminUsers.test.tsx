@@ -22,7 +22,8 @@ vi.mock('../src/api/trpc', async (importOriginal) => {
     mustChangePassword: true,
   }))
   const updateMutateAsync = vi.fn(async (input: any) => input)
-  const deleteMutateAsync = vi.fn(async (input: any) => input)
+  const deleteMutate = vi.fn()
+  const failure = { delete: null as { message: string } | null }
 
   return {
     ...actual,
@@ -38,10 +39,10 @@ vi.mock('../src/api/trpc', async (importOriginal) => {
         },
         create: { useMutation: () => ({ mutate: vi.fn(), mutateAsync: createMutateAsync, isPending: false, error: null }) },
         update: { useMutation: () => ({ mutate: vi.fn(), mutateAsync: updateMutateAsync, isPending: false, error: null }) },
-        delete: { useMutation: () => ({ mutate: vi.fn(), mutateAsync: deleteMutateAsync, isPending: false, error: null }) },
+        delete: { useMutation: () => ({ mutate: deleteMutate, mutateAsync: vi.fn(), isPending: false, error: failure.delete }) },
       },
     },
-    __test: { createMutateAsync, updateMutateAsync, deleteMutateAsync, invalidate },
+    __test: { createMutateAsync, updateMutateAsync, deleteMutate, failure, invalidate },
   }
 })
 
@@ -74,5 +75,24 @@ describe('AdminUsersTab', () => {
     )
     expect(await screen.findByTestId('temp-password')).toHaveTextContent('secret123')
     await waitFor(() => expect(m.__test.invalidate).toHaveBeenCalled())
+  })
+
+  it('asks before removing a user, and shows why a removal was refused', async () => {
+    const m = (await import('../src/api/trpc')) as any
+    m.__test.failure.delete = { message: 'This is the only admin.' }
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    render(<AdminUsersTab />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'admin.users.remove' }))
+    expect(confirmSpy).toHaveBeenCalled()
+    expect(m.__test.deleteMutate).not.toHaveBeenCalled()
+
+    confirmSpy.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: 'admin.users.remove' }))
+    expect(m.__test.deleteMutate).toHaveBeenCalledWith({ id: 1 }, expect.anything())
+    expect(screen.getByRole('alert')).toHaveTextContent('This is the only admin.')
+
+    confirmSpy.mockRestore()
+    m.__test.failure.delete = null
   })
 })

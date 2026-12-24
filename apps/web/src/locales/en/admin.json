@@ -18,10 +18,11 @@
       "role": "Role",
       "create": "Invite user",
       "remove": "Remove",
+      "removeConfirm": "Remove {{name}}? Their items are kept and handed to an admin.",
       "makeAdmin": "Make admin",
       "makeUser": "Make user",
       "resetPassword": "Reset password",
-      "shareTempPassword": "Share this one-time temp password with {name}:",
+      "shareTempPassword": "Share this one-time temp password with {{name}}:",
       "empty": "No users yet."
     },
     "settings": {
