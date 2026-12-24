@@ -34,7 +34,7 @@ export function ItemDetail() {
   const utils = trpc.useUtils()
   // Whether this user wants to be asked before a move-to-trash.
   const askTrash = useTrashConfirmation()
-  const { data: item, isLoading } = trpc.items.get.useQuery({ id: itemId })
+  const { data: item, isLoading, error: loadError } = trpc.items.get.useQuery({ id: itemId })
 
   // Every mutation below re-reads the item, which is what the carousel renders.
   const refresh = useCallback(() => {
@@ -164,7 +164,11 @@ export function ItemDetail() {
           <Button onClick={close}>Close</Button>
         </div>
         <p className="grid flex-1 place-items-center text-text-muted">
-          {isLoading ? 'Loading…' : 'Item not found'}
+          {isLoading
+            ? 'Loading…'
+            : loadError && loadError.data?.code !== 'NOT_FOUND'
+              ? `Could not load this item: ${loadError.message}`
+              : 'Item not found'}
         </p>
       </div>
     )

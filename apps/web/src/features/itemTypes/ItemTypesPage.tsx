@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { FIELD_TYPES, type FieldType } from '@homebox/shared'
 import { trpc } from '../../api/trpc'
 import { useAuth } from '../../lib/auth'
-import { Button, Field, Input, Select, Textarea } from '../../ui'
+import { Button, Field, Input, LoadError, Select, Textarea } from '../../ui'
 import { TypeFields, type TypeField } from './TypeFields'
 
 // A draft custom-field row being edited while CREATING a type. `key` is a local
@@ -20,7 +20,7 @@ type TypeRow = { id: number; name: string; description: string | null; fields: T
 export function ItemTypesPage() {
   const utils = trpc.useUtils()
   const isAdmin = useAuth().user?.role === 'admin'
-  const { data, isLoading } = trpc.itemTypes.list.useQuery()
+  const { data, isLoading, error: loadError } = trpc.itemTypes.list.useQuery()
   const create = trpc.itemTypes.create.useMutation()
   const update = trpc.itemTypes.update.useMutation()
   const remove = trpc.itemTypes.delete.useMutation()
@@ -216,6 +216,7 @@ export function ItemTypesPage() {
         </div>
       )}
 
+      <LoadError error={loadError} />
       {isLoading ? (
         <p>Loading…</p>
       ) : (
@@ -248,7 +249,7 @@ export function ItemTypesPage() {
               )}
             </li>
           ))}
-          {(data ?? []).length === 0 && <p>No item types yet.</p>}
+          {data?.length === 0 && <p>No item types yet.</p>}
         </ul>
       )}
     </section>

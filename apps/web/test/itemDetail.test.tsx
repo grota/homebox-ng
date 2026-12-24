@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => ({
   // Read per render by the `items.get` mock, so a test can reshape the item —
   // replace the photos, or flip a catalog item into a draft.
   overrides: {} as Record<string, unknown>,
+  loadError: null as { message: string; data?: { code: string } } | null,
   // The starting photos. Image 10 is the primary and carries an edit; image 11
   // has neither. `items.get` returns them newest-first, so the primary is NOT
   // first in the array — which is the whole point of the ordering rule.
@@ -95,7 +96,7 @@ vi.mock('../src/api/trpc', async (importOriginal) => {
       Provider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
       useUtils: () => ({ items: { list: { invalidate }, get: { invalidate } }, drafts: { list: { invalidate: vi.fn() } }, tags: { list: { invalidate: vi.fn() } } }),
       items: {
-        get: { useQuery: () => ({ data: { ...item, ...mocks.overrides }, isLoading: false }) },
+        get: { useQuery: () => mocks.loadError ? { data: undefined, isLoading: false, error: mocks.loadError } : { data: { ...item, ...mocks.overrides }, isLoading: false, error: null } },
         // The surface swaps to the inline edit form, which calls `items.update`
         // and loads the type/location selects.
         update: { useMutation: () => ({ mutate: mocks.updateItem, mutateAsync: mocks.updateItem, isPending: false, error: null }) },
@@ -196,6 +197,18 @@ describe('item surface', () => {
     mocks.unpackError = null
     mocks.locationKey = null
     mocks.overrides = {}
+    mocks.loadError = null
+  })
+
+  it('tells an item that failed to load from one that does not exist', () => {
+    mocks.loadError = { message: 'boom' }
+    const { unmount } = renderDetail()
+    expect(screen.getByText('Could not load this item: boom')).toBeInTheDocument()
+    unmount()
+
+    mocks.loadError = { message: 'NOT_FOUND', data: { code: 'NOT_FOUND' } }
+    renderDetail()
+    expect(screen.getByText('Item not found')).toBeInTheDocument()
   })
 
   // Image 10 is the primary one, so it is what the surface opens on and what the

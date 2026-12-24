@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useUserSettings, useTrashConfirmation } from '../../lib/settings/useUserSettings'
 import { trpc } from '../../api/trpc'
-import { Button, Card, Input, Pagination } from '../../ui'
+import { Button, Card, Input, LoadError, Pagination } from '../../ui'
 import { TailClamp } from '../../ui/TailClamp'
 import { UnpackModal } from './UnpackModal'
 import { flattenLocations, locationPathLabel, type FlatLocation } from '../../lib/locationPath'
@@ -38,7 +38,7 @@ export function DraftsPage() {
   // The page lives in the URL, like the items page, so a refresh or a Back keeps
   // it and the two pages behave the same way.
   const page = Math.max(1, Number(params.get('page')) || 1)
-  const { data, isLoading } = trpc.drafts.list.useQuery({ page, pageSize: itemsPerPage })
+  const { data, isLoading, error } = trpc.drafts.list.useQuery({ page, pageSize: itemsPerPage })
   // The location tree, so a draft's line can show its whole path rather than the
   // leaf name — the same argument the catalog card makes.
   const locations = trpc.locations.list.useQuery()
@@ -132,7 +132,8 @@ export function DraftsPage() {
       <h1>{t('drafts.title')}</h1>
       {detectedNotice}
       <UnpackModal onUnpacked={(n) => { void utils.drafts.list.invalidate(); navigate(`/drafts?detected=${n}`) }} />
-      <p>{t('drafts.empty')}</p>
+      <LoadError error={error} />
+      {data && <p>{t('drafts.empty')}</p>}
     </div>
   )
 

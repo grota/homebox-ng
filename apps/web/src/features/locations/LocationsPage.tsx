@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { trpc } from '../../api/trpc'
-import { Button, Field, Input, Select } from '../../ui'
+import { Button, Field, Input, LoadError, Select } from '../../ui'
 import { flattenLocations, locationOptionLabel } from '../../lib/locationPath'
 import { LocationTree } from './LocationTree'
 import type { LocationTreeItem } from './LocationTree'
@@ -24,7 +24,7 @@ const subtreeIds = (node: LocationTreeItem): number[] => [node.id, ...(node.chil
 // description, and (unlike types) a parent.
 export function LocationsPage() {
   const utils = trpc.useUtils()
-  const { data, isLoading } = trpc.locations.list.useQuery()
+  const { data, isLoading, error: loadError } = trpc.locations.list.useQuery()
   const create = trpc.locations.create.useMutation()
   const update = trpc.locations.update.useMutation()
   const remove = trpc.locations.delete.useMutation()
@@ -153,7 +153,9 @@ export function LocationsPage() {
         {status && <p role="status">{status}</p>}
       </form>
 
-      {isLoading ? <p>Loading…</p> : <LocationTree locations={tree} onEdit={startEdit} onDelete={handleDelete} />}
+      <LoadError error={loadError} />
+      {isLoading && <p>Loading…</p>}
+      {data && <LocationTree locations={tree} onEdit={startEdit} onDelete={handleDelete} />}
     </section>
   )
 }

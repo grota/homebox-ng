@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { hexColor, ITEM_SORT_PREFERENCES, type ItemSort } from '@homebox/shared'
 import { trpc } from '../../api/trpc'
-import { Button, buttonClasses, cn, Field, hoverScrim, Input, PageHeader, Pagination, Popover, Select, Tooltip } from '../../ui'
+import { Button, buttonClasses, cn, Field, hoverScrim, Input, LoadError, PageHeader, Pagination, Popover, Select, Tooltip } from '../../ui'
 import { ITEM_SORT_LABELS } from '../../lib/itemSort'
 import { useUserSettings, useTrashConfirmation } from '../../lib/settings/useUserSettings'
 import { ItemCard } from './ItemCard'
@@ -162,14 +162,15 @@ export function ItemsPage() {
   const trashSelection = async () => {
     const count = selected.size
     if (!askTrash(`Move ${count} ${count === 1 ? 'item' : 'items'} to the trash?`)) return
-    await trashSelected.mutateAsync({ ids: [...selected] })
+    // The failure is rendered from `trashSelected.error`.
+    await trashSelected.mutateAsync({ ids: [...selected] }).catch(() => {})
   }
 
   // The window is the user's `itemsPerPage` preference, sent explicitly rather
   // than left to the server's default, so the request that produced `total` and
   // the Next guard that reads it cannot disagree about it. Changing the
   // preference re-asks with the new window, which is the point of the setting.
-  const { data, isLoading } = trpc.items.list.useQuery({
+  const { data, isLoading, error } = trpc.items.list.useQuery({
     page,
     pageSize: itemsPerPage,
     search: q.trim() || undefined,
@@ -428,6 +429,9 @@ export function ItemsPage() {
         )}
       </div>
 
+      <LoadError error={error} />
+      {trashSelected.error && <p role="alert" className="text-danger">{trashSelected.error.message}</p>}
+
       <div className="flex gap-4 items-start">
         {/* Hidden while "Selected only" is on: the facet counts describe the
             catalog under the current filters, and the grid would be describing the
@@ -575,7 +579,7 @@ export function ItemsPage() {
                 onSelect={toggleSelected}
               />
             ))}
-            {items.length === 0 && <p>No items yet.</p>}
+            {data && items.length === 0 && <p>No items yet.</p>}
           </div>
         )}
       </div>

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { trpc } from '../../api/trpc'
-import { Badge, Button, Field, Input } from '../../ui'
+import { Badge, Button, Field, Input, LoadError } from '../../ui'
 
 // The `tagInput` default, also used for a tag whose stored colour is null
 // (legacy rows written before `hexColor` was enforced).
@@ -16,7 +16,7 @@ type TagRow = { id: number; name: string; color: string | null }
 // `tags.update` is what makes a deliberate rename expressible.
 export function TagsPage() {
   const utils = trpc.useUtils()
-  const { data, isLoading } = trpc.tags.list.useQuery()
+  const { data, isLoading, error: loadError } = trpc.tags.list.useQuery()
   const create = trpc.tags.create.useMutation()
   const update = trpc.tags.update.useMutation()
   const remove = trpc.tags.delete.useMutation()
@@ -107,6 +107,7 @@ export function TagsPage() {
         {status && <p role="status">{status}</p>}
       </form>
 
+      <LoadError error={loadError} />
       {isLoading ? (
         <p>Loading…</p>
       ) : (
@@ -124,7 +125,7 @@ export function TagsPage() {
               </Button>
             </li>
           ))}
-          {(data ?? []).length === 0 && <p>No tags yet.</p>}
+          {data?.length === 0 && <p>No tags yet.</p>}
         </ul>
       )}
     </section>
