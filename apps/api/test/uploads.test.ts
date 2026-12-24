@@ -185,6 +185,19 @@ describe('GET /file/*', () => {
     expect(res.statusCode).toBe(200)
   })
 
+  it('sandboxes what it serves, so an SVG opened directly cannot run scripts', async () => {
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><script>alert(1)</script></svg>')
+    const form = new FormData()
+    form.append('itemId', String(itemId))
+    form.append('file', svg, { filename: 'x.svg', contentType: 'image/svg+xml' })
+    const up = await app.inject({ method: 'POST', url: '/upload/image', headers: { cookie: adminCookie, ...form.getHeaders() }, payload: form.getBuffer() })
+    expect(up.statusCode).toBe(200)
+    const res = await app.inject({ method: 'GET', url: `/file/${up.json().originalPath}` })
+    expect(res.headers['content-type']).toContain('image/svg+xml')
+    expect(res.headers['content-security-policy']).toMatch(/(^|; )sandbox$/)
+    expect(res.headers['x-content-type-options']).toBe('nosniff')
+  })
+
   it('refuses anything outside uploads/: the database and stored backups share dataDir', async () => {
     writeFileSync(join(dataDir, 'homebox.db'), 'db')
     for (const path of ['homebox.db', 'backups/x.tar.gz', 'uploads/../homebox.db', 'uploadsX/a.png']) {

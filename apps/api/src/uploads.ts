@@ -241,6 +241,10 @@ export const registerUploadRoutes = (app: FastifyInstance, { dbHolder, dataDir }
     if (!abs) return reply.code(403).send({ error: 'forbidden' })
     if (!existsSync(abs)) return reply.code(404).send({ error: 'not found' })
     const type = MIME_BY_EXT[extname(abs).toLowerCase()] ?? 'application/octet-stream'
+    // An SVG can carry scripts. Opened directly it would run them on the app's own
+    // origin, as whoever opened it. The sandbox stops that; `<img>` is unaffected.
+    reply.header('Content-Security-Policy', "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox")
+    reply.header('X-Content-Type-Options', 'nosniff')
     return reply.type(type).send(createReadStream(abs))
   })
 }
