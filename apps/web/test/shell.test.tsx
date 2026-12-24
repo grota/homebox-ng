@@ -8,6 +8,7 @@ vi.mock('react-i18next', () => ({
 
 // The active user's role, mutable so the admin nav item can be toggled.
 let mockRole: string = 'user'
+let mockViaLan = false
 
 // `Shell` now reads the current user via `useAuth`, so mock the tRPC module
 // (auth.me) — otherwise the real client would attempt a network call.
@@ -18,7 +19,7 @@ vi.mock('../src/api/trpc', async (importOriginal) => {
     trpc: {
       Provider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
       auth: {
-        me: { useQuery: () => ({ data: { id: 1, email: 'a@b.co', name: 'A', role: mockRole }, isLoading: false }) },
+        me: { useQuery: () => ({ data: { id: 1, email: 'a@b.co', name: 'A', role: mockRole, viaLan: mockViaLan }, isLoading: false }) },
       },
     },
   }
@@ -29,6 +30,7 @@ import { Shell } from '../src/app/Shell'
 describe('Shell', () => {
   beforeEach(() => {
     mockRole = 'user'
+    mockViaLan = false
   })
 
   it('renders a hamburger drawer toggle for narrow viewports', () => {
@@ -46,6 +48,17 @@ describe('Shell', () => {
     mockRole = 'user'
     render(<MemoryRouter><Shell /></MemoryRouter>)
     expect(screen.queryByRole('link', { name: 'nav.admin' })).not.toBeInTheDocument()
+  })
+
+  it('offers a LAN visitor a way to sign in as themselves', () => {
+    mockViaLan = true
+    render(<MemoryRouter><Shell /></MemoryRouter>)
+    expect(screen.getByRole('link', { name: 'nav.signIn' })).toHaveAttribute('href', '/login')
+  })
+
+  it('does not offer it to someone who signed in with a password', () => {
+    render(<MemoryRouter><Shell /></MemoryRouter>)
+    expect(screen.queryByRole('link', { name: 'nav.signIn' })).not.toBeInTheDocument()
   })
 
   // The inverse of the assertion this test used to make, and deliberately so. The

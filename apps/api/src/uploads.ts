@@ -8,9 +8,8 @@ import sharp from 'sharp'
 import { renderThumbnail } from './modules/images/thumbnail.js'
 import { eq, max } from 'drizzle-orm'
 import { images, items, type DrizzleDb } from '@homebox/db'
-import { parseSessionCookie } from './context.js'
 import type { DbHolder } from './context.js'
-import { getSessionUser } from './auth/sessions.js'
+import { authenticate } from './auth/authenticate.js'
 import { insertImage } from './modules/images/repo.js'
 import { getSettings as getInstanceSettings } from './modules/instanceSettings/service.js'
 
@@ -76,8 +75,7 @@ const fail = (reply: FastifyReply, code: number, error: string): null => {
 // caller cannot read them once this has consumed the stream. Returns null after
 // having already sent the error reply, so callers do `if (!upload) return reply`.
 export const readImageUpload = async (req: FastifyRequest, reply: FastifyReply, db: DrizzleDb): Promise<ImageUpload | null> => {
-  const token = parseSessionCookie(req.headers.cookie)
-  const user = token ? getSessionUser(db, token, process.env.SESSION_SECRET ?? '') : null
+  const user = authenticate(req, db)
   if (!user) return fail(reply, 401, 'UNAUTHORIZED')
 
   const part = await req.file()

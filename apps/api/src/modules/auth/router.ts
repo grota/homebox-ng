@@ -64,7 +64,10 @@ export const authRouter = t.router({
   me: publicProcedure.query(async ({ ctx }) => {
     if (!ctx.user) return null
     const user = ctx.db.select(USER_FIELDS).from(users).where(eq(users.id, ctx.user.id)).get()
-    return user ?? null
+    if (!user) return null
+    const viaLan = ctx.user.viaLan ?? false
+    // A LAN visitor never had the password, so a forced change would only lock them out.
+    return { ...user, viaLan, mustChangePassword: user.mustChangePassword && !viaLan }
   }),
 
   // Allows an authenticated user to change their own password. A correct

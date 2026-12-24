@@ -204,7 +204,7 @@ use those providers.
 | `DATABASE_PATH` | `/data/homebox.db` |
 | `LOG_LEVEL` | `info` |
 
-`GEMINI_API_KEY`, `OPENAI_API_KEY`, `MAX_UPLOAD_MB` and `DETECTION_MODEL` behave as in
+`GEMINI_API_KEY`, `OPENAI_API_KEY`, `MAX_UPLOAD_MB`, `DETECTION_MODEL` and the LAN access variables behave as in
 [Environment variables](#environment-variables).
 
 ### Logs
@@ -289,9 +289,64 @@ curl -s localhost:3000/health     # {"ok":true,"version":"v1.2.3"}
 | `OPENAI_API_KEY` | (unset) | Enables the `openai` detection provider |
 | `MAX_UPLOAD_MB` | `100` | Hard upload ceiling (MB) |
 | `DETECTION_MODEL` | `onnx-community/rfdetr_nano-ONNX` | Model id for the local provider / `detection:model` CLI |
+| `LAN_ACCESS_USER` | (unset) | Email of the account LAN devices use without a password. Unset turns the feature off |
+| `LAN_ACCESS_NETWORKS` | (unset) | CIDR ranges that count as the LAN, comma-separated. Required with `LAN_ACCESS_USER` |
+| `TRUSTED_PROXIES` | (unset) | CIDR ranges of your reverse proxy, comma-separated. Needed for LAN access behind a proxy |
 
 Detection provider choice is a persisted **instance setting** (admin → Settings), default `google`.
 API keys are read only from the environment and are never stored in or returned to the browser.
+
+## LAN access without a password
+
+Devices on your local network can open homebox-ng without signing in. They all share one account,
+which you choose:
+
+```dotenv
+LAN_ACCESS_USER=home@example.com
+LAN_ACCESS_NETWORKS=192.168.1.0/24
+# Only behind a reverse proxy: the range the proxy's own address is in.
+TRUSTED_PROXIES=172.18.0.0/16
+```
+
+Create the account first, under Admin → Users. **Give it the `user` role** unless you want every
+device on the network, guests' phones included, to manage users and restore backups.
+
+The **Sign in** link in the header switches a device to a personal account. LAN access ends when the
+device leaves the network. A password sign-in does not.
+
+### Behind Nginx Proxy Manager
+
+**Add this line to the proxy host's Advanced tab before you turn LAN access on:**
+
+```nginx
+set_real_ip_from 127.0.0.1;
+```
+
+By default, Nginx Proxy Manager believes an `X-Real-IP` header sent from any private, Docker,
+Cloudflare or CloudFront address. A client on the internet that connects from one of those ranges
+could claim a LAN address and get in. With this line, the proxy reports the address that connected.
+
+To check it, turn LAN access on and run this from a LAN device, with your own hostname:
+
+```bash
+curl -H 'X-Real-IP: 8.8.8.8' http://homebox.home.lab/trpc/auth.me
+```
+
+The answer must contain your LAN account. `"data":null` means the proxy still believes the header.
+
+### A device still gets the sign-in page
+
+The log names the address the server saw:
+
+```text
+LAN access refused: 100.101.102.103 is not in LAN_ACCESS_NETWORKS
+```
+
+If you trust that address, add its range. Tailscale devices can appear with their own address
+(`100.64.0.0/10`) or with the address of the machine that routes them into your network.
+
+**Do not add the Docker gateway** (for example `172.18.0.1`) if the proxy is reachable from the
+internet. Docker can show outside connections with that address too.
 
 ## Detection providers
 

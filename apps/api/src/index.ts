@@ -28,6 +28,7 @@ const app = buildApp({
   dataDir: env.DATA_DIR,
   dbPath: env.DATABASE_PATH,
   logLevel: env.LOG_LEVEL,
+  lanAccess: env.LAN_ACCESS,
 })
 
 // In the image this process is PID 1, and Node with no `SIGTERM` listener ignores
@@ -67,6 +68,6 @@ await app.listen({ port: env.PORT, host: '0.0.0.0' })
 // being taken on trust. Fastify logs its own "Server listening at …" above this;
 // both are `info`, so both vanish at `warn` and `silent`.
 app.log.info(
-  { dataDir: env.DATA_DIR, dbPath: env.DATABASE_PATH, logLevel: env.LOG_LEVEL },
+  { dataDir: env.DATA_DIR, dbPath: env.DATABASE_PATH, logLevel: env.LOG_LEVEL, lanAccess: env.LAN_ACCESS !== null },
   'homebox-ng ready',
 )

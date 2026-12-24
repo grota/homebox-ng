@@ -10,6 +10,7 @@ import { getSettings } from './modules/instanceSettings/service.js'
 import { DEFAULT_DATA_DIR, type LogLevel } from './env.js'
 import { registerDetectionProviders } from './modules/detection/register.js'
 import { createMaintenance } from './modules/system/maintenance.js'
+import type { LanAccess } from './auth/lanAccess.js'
 
 export type BuildAppOptions = {
   db: DrizzleDb
@@ -24,6 +25,8 @@ export type BuildAppOptions = {
    * `index.ts` is the only caller that passes one, from `LOG_LEVEL`.
    */
   logLevel?: LogLevel
+  /** Password-free access from the local network. Omitted or null means off. */
+  lanAccess?: LanAccess | null
 }
 
 // Build a Fastify instance with `/health`, tRPC mounted under `/trpc`, and the
@@ -37,10 +40,12 @@ export const buildApp = ({
   dbPath,
   version = process.env.APP_VERSION ?? 'dev',
   logLevel,
+  lanAccess = null,
 }: BuildAppOptions) => {
   // `false` rather than no argument, because that is the same thing and the
   // explicit form is what says the silence is deliberate.
   const app = Fastify({ logger: logLevel === undefined ? false : { level: logLevel } })
+  app.decorate('lanAccess', lanAccess)
   // The live DB is held behind a holder so a restore can swap it in place. Both
   // tRPC and the upload/backup routes read `dbHolder.current` per request, so
   // they keep working after a restore (instead of holding a closed old handle).

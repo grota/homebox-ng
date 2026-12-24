@@ -5,10 +5,9 @@ import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
-import { parseSessionCookie } from '../../context.js'
 import type { DbHolder } from '../../context.js'
 import type { Maintenance } from '../system/maintenance.js'
-import { getSessionUser } from '../../auth/sessions.js'
+import { authenticate } from '../../auth/authenticate.js'
 import { createBackup, validateBackup, applyRestore } from './service.js'
 import { archivePath, deleteBackup, isBackupId, listBackups, readBackupMeta, sweepRunningToFailed, writeBackupMeta } from './store.js'
 
@@ -21,8 +20,7 @@ export const registerBackupRoutes = (app: FastifyInstance, opts: { dbHolder: DbH
 
   // Use the CURRENT db handle for auth, mirroring uploads.ts.
   const admin = (req: FastifyRequest, reply: FastifyReply) => {
-    const token = parseSessionCookie(req.headers.cookie)
-    const user = token ? getSessionUser(dbHolder.current, token, process.env.SESSION_SECRET ?? '') : null
+    const user = authenticate(req, dbHolder.current)
     if (!user) { void reply.code(401).send({ error: 'UNAUTHORIZED' }); return null }
     if (user.role !== 'admin') { void reply.code(403).send({ error: 'FORBIDDEN' }); return null }
     return user

@@ -7,7 +7,8 @@
     "tags": "Tags",
     "settings": "Settings",
     "drafts": "Drafts",
-    "trash": "Trash"
+    "trash": "Trash",
+    "signIn": "Sign in"
   },
   "trash": {
     "title": "Trash",

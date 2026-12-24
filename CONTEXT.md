@@ -212,6 +212,11 @@ rows and simply end up with no location.
   `(packages/db/src/schema.ts:17)`
 - **mustChangePassword** — a per-user flag forcing a password change on next sign-in (e.g. after
   an admin reset). `(packages/db/src/schema.ts:18)`
+- **LAN access**: signing in a device on the local network as one configured account, with no
+  password. The account, the networks and the trusted proxies come from the environment, never from
+  **instance settings**. `(apps/api/src/auth/lanAccess.ts)` `(docs/adr/0014-lan-access-is-a-network-check-on-every-request.md)`
+- **LAN visitor**: someone using the app through **LAN access** (`viaLan` on `auth.me`). They act as
+  the shared account until they sign in with their own, or leave the network.
 - **setup / first run** — a fresh DB has no admin, so the app routes to `/setup`; the
   `requiresSetup` query returns `setupRequired` until the first admin exists. Auth is argon2id
   password hashing with httpOnly session cookies.

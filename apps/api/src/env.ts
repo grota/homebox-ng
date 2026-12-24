@@ -1,5 +1,6 @@
 import { isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseLanAccess, type LanAccess } from './auth/lanAccess.js'
 
 // Load the repo-root `.env` (path is the same from `src/` and `dist/` — both are
 // one level under `apps/api`, so three `..` land on the workspace root) so the
@@ -24,6 +25,7 @@ export type Env = {
   DATA_DIR: string
   SESSION_SECRET: string
   LOG_LEVEL: LogLevel
+  LAN_ACCESS: LanAccess | null
 }
 
 // pino's levels, which is what Fastify's `logger.level` takes — `silent` is the
@@ -98,5 +100,6 @@ export const loadEnv = (env: NodeJS.ProcessEnv = process.env): Env => {
     DATA_DIR: resolveDataPath(env.DATA_DIR ?? DEFAULTS.DATA_DIR),
     SESSION_SECRET: env.SESSION_SECRET as string,
     LOG_LEVEL: logLevel as LogLevel,
+    LAN_ACCESS: parseLanAccess(env),
   }
 }

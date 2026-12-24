@@ -28,7 +28,10 @@ export function Shell() {
   const close = () => setOpen(false)
 
   const adminNav = user?.role === 'admin' ? [{ to: '/admin', key: 'admin' }] : []
-  const items = [...navItems, ...adminNav]
+  // A LAN visitor is on the shared account without having signed in, so this is their
+  // way to their own one.
+  const signInNav = user?.viaLan ? [{ to: '/login', key: 'signIn' }] : []
+  const items = [...navItems, ...adminNav, ...signInNav]
 
   return (
     <div className="min-h-screen bg-bg text-text">
