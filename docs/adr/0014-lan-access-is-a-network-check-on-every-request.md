@@ -40,7 +40,8 @@ came in through. A restored backup would also bring its own ranges with it.
 - Everyone on the network shares one account, so items created through it do not say who added them.
   If that account is an admin, every device on the network is an admin.
 - The check is only as good as the address the proxy reports. A proxy that lets clients set their own
-  address defeats it, and the server cannot detect that.
+  address defeats it, and the server cannot detect that. Neither can it detect a proxy on the LAN that
+  is not configured and forwards without a header, because that looks like any other LAN device.
 - An instance published without a proxy is open to DNS rebinding from a website visited at home,
   because the server does not check the `Host` header. A proxy that routes by hostname prevents it.
 - A new kind of route has to use the shared `authenticate` function. Reading the cookie directly would

@@ -291,7 +291,7 @@ curl -s localhost:3000/health     # {"ok":true,"version":"v1.2.3"}
 | `DETECTION_MODEL` | `onnx-community/rfdetr_nano-ONNX` | Model id for the local provider / `detection:model` CLI |
 | `LAN_ACCESS_USER` | (unset) | Email of the account LAN devices use without a password. Unset turns the feature off |
 | `LAN_ACCESS_NETWORKS` | (unset) | CIDR ranges that count as the LAN, comma-separated. Required with `LAN_ACCESS_USER` |
-| `TRUSTED_PROXIES` | (unset) | CIDR ranges of your reverse proxy, comma-separated. Needed for LAN access behind a proxy |
+| `TRUSTED_PROXIES` | (unset) | CIDR ranges of your reverse proxy, comma-separated. List every proxy in front of the app before you turn LAN access on |
 
 Detection provider choice is a persisted **instance setting** (admin → Settings), default `google`.
 API keys are read only from the environment and are never stored in or returned to the browser.
@@ -304,7 +304,7 @@ which you choose:
 ```dotenv
 LAN_ACCESS_USER=home@example.com
 LAN_ACCESS_NETWORKS=192.168.1.0/24
-# Only behind a reverse proxy: the range the proxy's own address is in.
+# Every reverse proxy in front of the app, by its own address or range.
 TRUSTED_PROXIES=172.18.0.0/16
 ```
 
@@ -313,6 +313,14 @@ device on the network, guests' phones included, to manage users and restore back
 
 The **Sign in** link in the header switches a device to a personal account. LAN access ends when the
 device leaves the network. A password sign-in does not.
+
+### Behind a reverse proxy
+
+**List every reverse proxy in `TRUSTED_PROXIES` before you turn LAN access on.** A proxy on your
+network that is not listed and sends no `X-Forwarded-For` header looks like an ordinary LAN device.
+Everyone who comes through it gets in, internet visitors included, and the server cannot tell.
+
+A listed proxy has to send `X-Forwarded-For`. Without the header, its visitors are refused.
 
 ### Behind Nginx Proxy Manager
 
@@ -333,6 +341,18 @@ curl -H 'X-Real-IP: 8.8.8.8' http://homebox.home.lab/trpc/auth.me
 ```
 
 The answer must contain your LAN account. `"data":null` means the proxy still believes the header.
+
+**Keep "Cache Assets" off for this proxy host.** That option ignores the app's `Cache-Control` header
+and serves cached photos for 30 minutes to anyone who can reach the proxy, signed in or not.
+
+### Without a reverse proxy
+
+If you publish the port directly, as in the `docker run` example above, a malicious website opened on
+a home device can use the shared account. It does so with DNS rebinding: it points its own domain name
+at your server's address, and the server does not check which name it was called by.
+
+**Put a reverse proxy that only answers to your own hostname in front**, or leave LAN access off. The
+`user` role on the shared account limits the damage but does not prevent it.
 
 ### A device still gets the sign-in page
 

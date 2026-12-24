@@ -20,19 +20,17 @@ export type LanAccess = {
 // cannot collide.
 export const LAN_SESSION = 'lan'
 
-// An IPv4 client on a dual-stack socket shows up as `::ffff:192.168.1.5`.
-const plainAddress = (address: string): string => address.trim().replace(/^::ffff:(?=\d+\.)/i, '')
-
+// `BlockList` matches an IPv4 range against `::ffff:192.168.1.5` too, which is how an
+// IPv4 client shows up on a dual-stack socket.
 const contains = (list: BlockList, address: string): boolean => {
   const version = isIP(address)
   return version !== 0 && list.check(address, version === 6 ? 'ipv6' : 'ipv4')
 }
 
 // A comma-separated list of CIDR ranges; a bare address means that one address.
-const parseNetworks = (name: string, value: string | undefined): { list: BlockList; empty: boolean } => {
+const parseNetworks = (name: string, value: string | undefined): BlockList => {
   const list = new BlockList()
-  const entries = (value ?? '').split(',').map((entry) => entry.trim()).filter(Boolean)
-  for (const entry of entries) {
+  for (const entry of (value ?? '').split(',').map((part) => part.trim()).filter(Boolean)) {
     const [address, prefix, ...rest] = entry.split('/')
     const version = isIP(address)
     const max = version === 6 ? 128 : 32
@@ -42,7 +40,7 @@ const parseNetworks = (name: string, value: string | undefined): { list: BlockLi
     }
     list.addSubnet(address, bits, version === 6 ? 'ipv6' : 'ipv4')
   }
-  return { list, empty: entries.length === 0 }
+  return list
 }
 
 // Reads the three LAN access variables. Empty counts as unset, as for every other
@@ -52,10 +50,11 @@ export const parseLanAccess = (env: NodeJS.ProcessEnv): LanAccess | null => {
   const user = env.LAN_ACCESS_USER?.trim() ?? ''
   const networks = parseNetworks('LAN_ACCESS_NETWORKS', env.LAN_ACCESS_NETWORKS)
   const trustedProxies = parseNetworks('TRUSTED_PROXIES', env.TRUSTED_PROXIES)
-  if (!user && networks.empty) return null
+  const noNetworks = networks.rules.length === 0
+  if (!user && noNetworks) return null
   if (!user) throw new Error('LAN_ACCESS_NETWORKS is set but LAN_ACCESS_USER is not. Set both, or neither.')
-  if (networks.empty) throw new Error('LAN_ACCESS_USER is set but LAN_ACCESS_NETWORKS is not. Set both, or neither.')
-  return { user, networks: networks.list, trustedProxies: trustedProxies.list }
+  if (noNetworks) throw new Error('LAN_ACCESS_USER is set but LAN_ACCESS_NETWORKS is not. Set both, or neither.')
+  return { user, networks, trustedProxies }
 }
 
 // Why a request does not count as coming from the LAN, or null when it does.
@@ -66,7 +65,7 @@ export const parseLanAccess = (env: NodeJS.ProcessEnv): LanAccess | null => {
 // is not used because it skips over trusted hops: with the proxy's Docker subnet
 // trusted, `192.168.1.5, <Docker gateway>` would resolve to the forged address.
 export const lanRefusal = (lan: LanAccess, req: FastifyRequest): string | null => {
-  const peer = plainAddress(req.socket.remoteAddress ?? '')
+  const peer = req.socket.remoteAddress ?? ''
   const forwardedFor = req.headers['x-forwarded-for']
   if (forwardedFor === undefined) {
     if (contains(lan.trustedProxies, peer) || req.headers.forwarded || req.headers['x-real-ip']) {
@@ -75,7 +74,7 @@ export const lanRefusal = (lan: LanAccess, req: FastifyRequest): string | null =
     return contains(lan.networks, peer) ? null : `${peer} is not in LAN_ACCESS_NETWORKS`
   }
   if (!contains(lan.trustedProxies, peer)) return `proxy ${peer} is not in TRUSTED_PROXIES`
-  const outsider = String(forwardedFor).split(',').map(plainAddress).find((address) => !contains(lan.networks, address))
+  const outsider = String(forwardedFor).split(',').map((entry) => entry.trim()).find((address) => !contains(lan.networks, address))
   return outsider === undefined ? null : `${outsider} is not in LAN_ACCESS_NETWORKS`
 }
 
