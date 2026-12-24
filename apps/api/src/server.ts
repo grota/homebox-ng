@@ -44,7 +44,12 @@ export const buildApp = ({
 }: BuildAppOptions) => {
   // `false` rather than no argument, because that is the same thing and the
   // explicit form is what says the silence is deliberate.
-  const app = Fastify({ logger: logLevel === undefined ? false : { level: logLevel } })
+  const app = Fastify({
+    logger: logLevel === undefined ? false : { level: logLevel },
+    // A tRPC batch puts every procedure name in one path segment, and the default
+    // limit of 100 characters refuses a batch of five or six queries.
+    routerOptions: { maxParamLength: 5000 },
+  })
   app.decorate('lanAccess', lanAccess)
   // The live DB is held behind a holder so a restore can swap it in place. Both
   // tRPC and the upload/backup routes read `dbHolder.current` per request, so
@@ -64,6 +69,9 @@ export const buildApp = ({
     trpcOptions: {
       router: appRouter,
       createContext: createContext(dbHolder, dataDir, maintenance),
+      // Lets the web app send a query with a large input as a POST (see its
+      // `api/trpc.ts`): a big selection does not fit in a URL.
+      allowMethodOverride: true,
     } satisfies FastifyTRPCPluginOptions<AppRouter>['trpcOptions'],
   })
 

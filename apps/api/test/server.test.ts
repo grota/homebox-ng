@@ -33,4 +33,19 @@ describe('server', () => {
     expect(res.statusCode).toBe(200)
     expect(res.json().result.data).toBe('pong')
   })
+
+  // A batch is one path segment, and the router refuses a long one by default.
+  it('serves a batch whose procedure names pass 100 characters', async () => {
+    const names = Array(12).fill('auth.requiresSetup').join(',')
+    expect(names.length).toBeGreaterThan(100)
+    const res = await app.inject({ method: 'GET', url: `/trpc/${names}?batch=1&input=%7B%7D` })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toHaveLength(12)
+  })
+
+  it('serves a query sent as a POST, which is how the web app sends a large one', async () => {
+    const res = await app.inject({ method: 'POST', url: '/trpc/ping', payload: {} })
+    expect(res.statusCode).toBe(200)
+    expect(res.json().result.data).toBe('pong')
+  })
 })
