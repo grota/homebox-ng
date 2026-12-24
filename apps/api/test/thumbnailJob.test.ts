@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { buildApp } from '../src/server'
-import { createDb, runMigrations, images } from '@homebox/db'
+import { createDb, runMigrations, images, users } from '@homebox/db'
 import FormData from 'form-data'
 import { existsSync, mkdtempSync, readdirSync, rmSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -47,6 +47,8 @@ beforeAll(async () => {
   await app.inject({ method: 'POST', url: '/trpc/auth.setup', payload: { name: 'Admin', email: 'admin@b.co', password: 'password123' } })
   adminCookie = (await app.inject({ method: 'POST', url: '/trpc/auth.login', payload: { email: 'admin@b.co', password: 'password123' } })).headers['set-cookie'] as string
   await app.inject({ method: 'POST', url: '/trpc/users.create', headers: { cookie: adminCookie }, payload: { name: 'U', email: 'u@b.co', password: 'password123', role: 'user' } })
+  // An invited user can do nothing until they replace the temporary password.
+  db.update(users).set({ mustChangePassword: false }).run()
   userCookie = (await app.inject({ method: 'POST', url: '/trpc/auth.login', payload: { email: 'u@b.co', password: 'password123' } })).headers['set-cookie'] as string
   const type = (await app.inject({ method: 'POST', url: '/trpc/itemTypes.create', headers: { cookie: adminCookie }, payload: { name: 'T', fields: [] } })).json().result.data
   itemId = (await app.inject({ method: 'POST', url: '/trpc/items.create', headers: { cookie: adminCookie }, payload: { name: 'I', itemTypeId: type.id, locationId: null, quantity: 1 } })).json().result.data.id
