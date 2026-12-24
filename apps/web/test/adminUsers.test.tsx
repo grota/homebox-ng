@@ -24,12 +24,14 @@ vi.mock('../src/api/trpc', async (importOriginal) => {
   const updateMutateAsync = vi.fn(async (input: any) => input)
   const deleteMutate = vi.fn()
   const failure = { delete: null as { message: string } | null }
+  const me = { id: 99, viaLan: false }
 
   return {
     ...actual,
     trpc: {
       Provider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
       useUtils: () => ({ users: { list: { invalidate } } }),
+      auth: { me: { useQuery: () => ({ data: me, isLoading: false }) } },
       users: {
         list: {
           useQuery: () => ({
@@ -42,7 +44,7 @@ vi.mock('../src/api/trpc', async (importOriginal) => {
         delete: { useMutation: () => ({ mutate: deleteMutate, mutateAsync: vi.fn(), isPending: false, error: failure.delete }) },
       },
     },
-    __test: { createMutateAsync, updateMutateAsync, deleteMutate, failure, invalidate },
+    __test: { createMutateAsync, updateMutateAsync, deleteMutate, failure, me, invalidate },
   }
 })
 
@@ -75,6 +77,23 @@ describe('AdminUsersTab', () => {
     )
     expect(await screen.findByTestId('temp-password')).toHaveTextContent('secret123')
     await waitFor(() => expect(m.__test.invalidate).toHaveBeenCalled())
+  })
+
+  // Resetting your own password here would sign you out with the new one on screen.
+  it('offers no password reset on your own row, unless you came in over the LAN', async () => {
+    const { me } = ((await import('../src/api/trpc')) as any).__test
+    const reset = () => screen.queryByRole('button', { name: 'admin.users.resetPassword' })
+    const { rerender } = render(<AdminUsersTab />)
+    expect(reset()).toBeInTheDocument()
+
+    me.id = 1
+    rerender(<AdminUsersTab />)
+    expect(reset()).not.toBeInTheDocument()
+
+    me.viaLan = true
+    rerender(<AdminUsersTab />)
+    expect(reset()).toBeInTheDocument()
+    Object.assign(me, { id: 99, viaLan: false })
   })
 
   it('asks before removing a user, and shows why a removal was refused', async () => {

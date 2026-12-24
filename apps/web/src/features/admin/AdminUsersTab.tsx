@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trpc } from '../../api/trpc'
+import { useAuth } from '../../lib/auth'
 import type { Role } from '@homebox/shared'
 import { Button, Card, Field, Input, LoadError, Select } from '../../ui'
 
@@ -9,9 +10,7 @@ import { Button, Card, Field, Input, LoadError, Select } from '../../ui'
 // flow's temp-password banner so the admin can copy it to the user.
 const generateTempPassword = () => {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
-  let out = ''
-  for (let i = 0; i < 12; i++) out += chars[Math.floor(Math.random() * chars.length)]
-  return out
+  return Array.from(crypto.getRandomValues(new Uint32Array(12)), (n) => chars[n % chars.length]).join('')
 }
 
 // Admin-only user management: list users, invite a new user (surfacing the
@@ -20,6 +19,7 @@ const generateTempPassword = () => {
 export function AdminUsersTab() {
   const utils = trpc.useUtils()
   const { t } = useTranslation()
+  const { user: me } = useAuth()
   const { data: users, isLoading, error } = trpc.users.list.useQuery()
 
   const [name, setName] = useState('')
@@ -144,13 +144,18 @@ export function AdminUsersTab() {
                     {t('admin.users.makeUser')}
                   </Button>
                 )}
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => void resetPassword(u.id)}
-                >
-                  {t('admin.users.resetPassword')}
-                </Button>
+                {/* A reset signs the account out everywhere. On your own that would end
+                    this session with the new password on screen, and an only admin who
+                    missed it is locked out. Settings changes your own password. */}
+                {(u.id !== me?.id || me.viaLan) && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => void resetPassword(u.id)}
+                  >
+                    {t('admin.users.resetPassword')}
+                  </Button>
+                )}
                 <Button
                   type="button"
                   size="sm"
