@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 
 // The panel that applies one edit to a whole selection. Its job is to say what
@@ -186,6 +186,41 @@ describe('the bulk edit panel', () => {
 
     await waitFor(() => expect(bulkUpdate).toHaveBeenCalled())
     expect(state.lastUpdate.tags).toEqual({ add: [11], remove: [9] })
+  })
+
+  // The selection is 3 items: 'fragile' is on two of them, so the third can still
+  // get it. A tag on all three has nobody left to go to.
+  it('offers a tag that only some of the selection carries, but not one they all do', async () => {
+    state.summary = {
+      ...baseSummary,
+      tags: [
+        { id: 9, name: 'fragile', color: null, count: 2 },
+        { id: 10, name: 'bulky', color: null, count: 3 },
+      ],
+    }
+    await renderWithSelection()
+
+    const options = within(screen.getByLabelText('Add a tag')).getAllByRole('option').map((o) => o.textContent)
+    expect(options).toEqual(['Choose…', 'fragile', 'heirloom'])
+
+    fireEvent.change(screen.getByLabelText('Add a tag'), { target: { value: '9' } })
+    fireEvent.click(screen.getByRole('button', { name: /Add tag/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Apply to 3 items/ }))
+
+    await waitFor(() => expect(bulkUpdate).toHaveBeenCalled())
+    expect(state.lastUpdate.tags).toEqual({ add: [9], remove: [] })
+  })
+
+  it('never sends one tag as both added and removed: the later choice wins', async () => {
+    await renderWithSelection()
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /fragile/ }))
+    fireEvent.change(screen.getByLabelText('Add a tag'), { target: { value: '9' } })
+    fireEvent.click(screen.getByRole('button', { name: /Add tag/ }))
+    expect(state.lastSummaryInput.pending.tags).toEqual({ add: [9], remove: [] })
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /fragile/ }))
+    expect(state.lastSummaryInput.pending.tags).toEqual({ add: [], remove: [9] })
   })
 
   // A tag that does not exist yet is created as the edit is applied, because the

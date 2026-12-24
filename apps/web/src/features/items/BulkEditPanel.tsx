@@ -79,7 +79,15 @@ export function BulkEditPanel({ ids, locations, onApplied }: Props) {
     }
   }
 
-  const addTag = (id: number) => setAdded((prev) => (prev.includes(id) ? prev : [...prev, id]))
+  // One edit cannot both add and remove a tag, so the later choice wins.
+  const addTag = (id: number) => {
+    setRemoved((prev) => prev.filter((other) => other !== id))
+    setAdded((prev) => (prev.includes(id) ? prev : [...prev, id]))
+  }
+  const toggleRemoved = (id: number, keep: boolean) => {
+    setRemoved((prev) => (keep ? prev.filter((other) => other !== id) : [...prev, id]))
+    if (!keep) setAdded((prev) => prev.filter((other) => other !== id))
+  }
 
   return (
     <div className="flex flex-col gap-3">
@@ -116,9 +124,7 @@ export function BulkEditPanel({ ids, locations, onApplied }: Props) {
                 <input
                   type="checkbox"
                   checked={!removed.includes(tag.id)}
-                  onChange={(e) =>
-                    setRemoved((prev) => (e.target.checked ? prev.filter((id) => id !== tag.id) : [...prev, tag.id]))
-                  }
+                  onChange={(e) => toggleRemoved(tag.id, e.target.checked)}
                 />
                 <span>
                   {tag.name} ×{tag.count}
@@ -134,8 +140,10 @@ export function BulkEditPanel({ ids, locations, onApplied }: Props) {
         <Field label="Add a tag" htmlFor="bulk-add-tag">
           <Select id="bulk-add-tag" value={pickTag} onChange={(e) => setPickTag(e.target.value)}>
             <option value="">Choose…</option>
+            {/* Hidden only when every selected item carries it: a tag on some of
+                them can still be added to the rest. */}
             {allTags
-              .filter((tag) => !(data?.tags ?? []).some((present) => present.id === tag.id))
+              .filter((tag) => !(data?.tags ?? []).some((present) => present.id === tag.id && present.count === data?.total))
               .map((tag) => (
                 <option key={tag.id} value={String(tag.id)}>
                   {tag.name}
