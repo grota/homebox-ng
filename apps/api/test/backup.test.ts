@@ -57,6 +57,8 @@ beforeAll(async () => {
   // Admin creates a normal user, then that user logs in (for role-gating).
   const create = await app.inject({ method: 'POST', url: '/trpc/users.create', headers: { cookie: adminCookie }, payload: { name: 'B', email: 'b@b.co', password: 'password123', role: 'user' } })
   expect(create.statusCode).toBe(200)
+  // An invited user can do nothing until they replace the temporary password.
+  db.update(users).set({ mustChangePassword: false }).run()
   const nLogin = await app.inject({ method: 'POST', url: '/trpc/auth.login', payload: { email: 'b@b.co', password: 'password123' } })
   nonAdminCookie = nLogin.headers['set-cookie'] as string
 

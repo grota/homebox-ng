@@ -1,11 +1,12 @@
 import { eq } from 'drizzle-orm'
 import { TRPCError } from '@trpc/server'
 import { users } from '@homebox/db'
+import type { DrizzleDb } from '@homebox/db'
 import { loginInput } from '@homebox/shared'
 import { z } from 'zod'
-import { t, publicProcedure, protectedProcedure } from '../../trpc.js'
+import { t, publicProcedure, signedInProcedure } from '../../trpc.js'
 import { hashPassword, verifyPassword } from '../../auth/password.js'
-import { createSession, invalidateSession } from '../../auth/sessions.js'
+import { createSession, invalidateSession, invalidateUserSessions } from '../../auth/sessions.js'
 import { parseSessionCookie } from '../../context.js'
 
 const setupInput = z.object({
@@ -71,15 +72,18 @@ export const authRouter = t.router({
   }),
 
   // Allows an authenticated user to change their own password. A correct
-  // current password clears the forced-change flag.
-  changePassword: protectedProcedure.input(changePasswordInput).mutation(async ({ ctx, input }) => {
+  // current password clears the forced-change flag and signs their other devices out.
+  changePassword: signedInProcedure.input(changePasswordInput).mutation(async ({ ctx, input }) => {
     const user = ctx.db.select().from(users).where(eq(users.id, ctx.user!.id)).get()
     if (!user) throw new TRPCError({ code: 'UNAUTHORIZED' })
     if (!(await verifyPassword(input.current, user.passwordHash)))
       throw new TRPCError({ code: 'FORBIDDEN', message: 'current password is incorrect' })
-    await ctx.db.update(users)
-      .set({ passwordHash: await hashPassword(input.next), mustChangePassword: false })
-      .where(eq(users.id, user.id))
+    const passwordHash = await hashPassword(input.next)
+    const keep = { token: parseSessionCookie(ctx.req.headers.cookie) ?? '', secret: process.env.SESSION_SECRET ?? '' }
+    ctx.db.transaction((tx) => {
+      tx.update(users).set({ passwordHash, mustChangePassword: false }).where(eq(users.id, user.id)).run()
+      invalidateUserSessions(tx as unknown as DrizzleDb, user.id, keep)
+    })
     return { ok: true }
   }),
 

@@ -2,6 +2,7 @@ import { TRPCError } from '@trpc/server'
 import type { DrizzleDb } from '@homebox/db'
 import type { UserInput, UserUpdateInput } from '@homebox/shared'
 import { hashPassword } from '../../auth/password.js'
+import { invalidateUserSessions } from '../../auth/sessions.js'
 import * as repo from './repo.js'
 import type { Role, UserRow } from './repo.js'
 
@@ -43,7 +44,12 @@ export const updateUser = async (db: DrizzleDb, id: number, input: UserUpdateInp
   // check and the write.
   if (input.role === 'user') requireOtherAdmin(db, id)
 
-  const row = Object.keys(data).length > 0 ? repo.updateUser(db, id, data) : existing
+  const row = db.transaction((tx) => {
+    const t = tx as unknown as DrizzleDb
+    // Whoever knew the old password may still be signed in with it.
+    if (data.passwordHash !== undefined) invalidateUserSessions(t, id)
+    return Object.keys(data).length > 0 ? repo.updateUser(t, id, data) : existing
+  })
   return toDto(row)
 }
 

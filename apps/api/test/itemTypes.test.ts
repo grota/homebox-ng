@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { buildApp } from '../src/server'
-import { createDb, runMigrations } from '@homebox/db'
+import { createDb, runMigrations, users } from '@homebox/db'
 
 let app: ReturnType<typeof buildApp>
 let adminCookie: string
@@ -16,6 +16,8 @@ beforeAll(async () => {
 
   // admin creates a normal user, then that user logs in
   await app.inject({ method: 'POST', url: '/trpc/users.create', headers: { cookie: adminCookie }, payload: { name: 'B', email: 'b@b.co', password: 'password123', role: 'user' } })
+  // An invited user can do nothing until they replace the temporary password.
+  db.update(users).set({ mustChangePassword: false }).run()
   const nLogin = await app.inject({ method: 'POST', url: '/trpc/auth.login', payload: { email: 'b@b.co', password: 'password123' } })
   nonAdminCookie = nLogin.headers['set-cookie'] as string
 })

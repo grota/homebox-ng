@@ -211,7 +211,8 @@ rows and simply end up with no location.
 - **role** — `admin` | `user` on a user row; admins reach instance settings and admin actions.
   `(packages/db/src/schema.ts:17)`
 - **mustChangePassword** — a per-user flag forcing a password change on next sign-in (e.g. after
-  an admin reset). `(packages/db/src/schema.ts:18)`
+  an admin reset). Until then the server refuses that user everything else.
+  `(packages/db/src/schema.ts:18)`
 - **LAN access**: signing in a device on the local network as one configured account, with no
   password. The account, the networks and the trusted proxies come from the environment, never from
   **instance settings**. `(apps/api/src/auth/lanAccess.ts)` `(docs/adr/0014-lan-access-is-a-network-check-on-every-request.md)`

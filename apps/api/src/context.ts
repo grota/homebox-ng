@@ -1,12 +1,13 @@
 import type { FastifyRequest, FastifyReply } from 'fastify'
 import type { CreateFastifyContextOptions } from '@trpc/server/adapters/fastify'
 import type { DrizzleDb } from '@homebox/db'
-import { authenticate } from './auth/authenticate.js'
+import { identify } from './auth/authenticate.js'
 import { getLanUser, LAN_SESSION } from './auth/lanAccess.js'
 import type { Maintenance } from './modules/system/maintenance.js'
 
 // `viaLan` marks a visitor signed in by LAN access rather than with a password.
-export type SessionUser = { id: number; role: 'admin' | 'user'; viaLan?: boolean }
+// `mustChangePassword` is never set for one: they do not have the password.
+export type SessionUser = { id: number; role: 'admin' | 'user'; mustChangePassword?: boolean; viaLan?: boolean }
 export type Context = { db: DrizzleDb; user: SessionUser | null; req: FastifyRequest; res: FastifyReply; dataDir: string; maintenance: Maintenance }
 // Holds the live (swappable) DB. Restore swaps `holder.current` for a fresh
 // connection, so per-request consumers (tRPC context, upload routes) must read
@@ -35,7 +36,7 @@ export const parseSessionCookie = (cookieHeader: string | undefined): string | n
 // `maintenance` is the app's shared state for long-running admin work.
 export const createContext = (holder: DbHolder, dataDir: string, maintenance: Maintenance) => async ({ req, res, info }: CreateFastifyContextOptions): Promise<Context> => {
   const db = holder.current
-  let user = authenticate(req, db)
+  let user = identify(req, db)
   // A LAN visitor with no valid session is signed in here, on the queries every page
   // load starts with. Never on a mutation: that must already carry the cookie, so
   // another website cannot make a LAN browser change anything (it is SameSite=Lax).

@@ -92,6 +92,60 @@ describe('auth procedures', () => {
     expect(me2.json()?.result?.data?.mustChangePassword).toBe(false)
   })
 
+  describe('sessions and temporary passwords', () => {
+    const post = (proc: string, cookie: string, payload: object = {}) =>
+      app.inject({ method: 'POST', url: `/trpc/${proc}`, headers: { cookie }, payload })
+    const get = (url: string, cookie: string) => app.inject({ method: 'GET', url, headers: { cookie } })
+    const login = async (email: string, password: string) =>
+      (await app.inject({ method: 'POST', url: '/trpc/auth.login', payload: { email, password } })).headers['set-cookie'] as string
+    const signedIn = async (cookie: string) => (await get('/trpc/auth.me', cookie)).json().result.data !== null
+    const invite = async (email: string, role = 'user') => {
+      const res = await post('users.create', await login('a@b.co', 'password123'), { name: 'Y', email, password: 'temporary1', role })
+      return res.json().result.data.id as number
+    }
+
+    // An admin account, so that what refuses it is the temporary password alone.
+    it('lets a temporary password do nothing but replace itself', async () => {
+      await invite('temp@x.co', 'admin')
+      const cookie = await login('temp@x.co', 'temporary1')
+      const refused = async () => [
+        (await get('/trpc/items.list?input=%7B%7D', cookie)).statusCode,
+        (await get('/trpc/users.list', cookie)).statusCode,
+        (await get('/backups', cookie)).statusCode,
+        (await get('/file/uploads/originals/none.png', cookie)).statusCode,
+        (await app.inject({ method: 'POST', url: '/upload/image', headers: { cookie } })).statusCode,
+      ]
+      expect(await refused()).toEqual([403, 403, 401, 401, 401])
+      expect(await signedIn(cookie)).toBe(true)
+
+      expect((await post('auth.changePassword', cookie, { current: 'temporary1', next: 'permanent1' })).statusCode).toBe(200)
+      expect(await refused()).toEqual([200, 200, 200, 404, 406])
+    })
+
+    it('signs a user out everywhere when an admin resets their password', async () => {
+      const id = await invite('reset@x.co')
+      const [phone, laptop] = [await login('reset@x.co', 'temporary1'), await login('reset@x.co', 'temporary1')]
+      const admin = await login('a@b.co', 'password123')
+
+      expect((await post('users.update', admin, { id, name: 'Renamed' })).statusCode).toBe(200)
+      expect(await signedIn(phone)).toBe(true)
+
+      expect((await post('users.update', admin, { id, password: 'replaced1' })).statusCode).toBe(200)
+      expect([await signedIn(phone), await signedIn(laptop), await signedIn(admin)]).toEqual([false, false, true])
+    })
+
+    it('signs out the other devices, not this one, when a user changes their own password', async () => {
+      await invite('own@x.co')
+      const [phone, laptop] = [await login('own@x.co', 'temporary1'), await login('own@x.co', 'temporary1')]
+
+      expect((await post('auth.changePassword', laptop, { current: 'wrong-one', next: 'permanent1' })).statusCode).toBe(403)
+      expect(await signedIn(phone)).toBe(true)
+
+      expect((await post('auth.changePassword', laptop, { current: 'temporary1', next: 'permanent1' })).statusCode).toBe(200)
+      expect([await signedIn(phone), await signedIn(laptop)]).toEqual([false, true])
+    })
+  })
+
   it('treats a corrupted stored hash as a failed login, not a 500', async () => {
     // Corrupt the admin's stored hash directly, then attempt login.
     db.update(users).set({ passwordHash: 'not-a-valid-hash' }).where(eq(users.email, 'a@b.co')).run()

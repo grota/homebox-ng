@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Navigate } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router-dom'
 import { trpc } from '../api/trpc'
 
 // Returns the current user (derived from the `auth.me` query), or `null` when
@@ -27,11 +27,14 @@ export function SetupGate({ children }: { children: ReactNode }) {
 }
 
 // Route guard: redirects unauthenticated visitors away from protected pages to
-// `/login`. Renders nothing while the session is loading.
+// `/login`, and a user with a temporary password to the page that replaces it: the
+// server refuses them everything else. Renders nothing while the session is loading.
 export function RequireAuth({ children }: { children: ReactNode }) {
   const { user, isLoading } = useAuth()
+  const { pathname } = useLocation()
   if (isLoading) return null
   if (!user) return <Navigate to="/login" replace />
+  if (user.mustChangePassword && pathname !== '/change-password') return <Navigate to="/change-password" replace />
   return <>{children}</>
 }
 
