@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { useAuth } from '../../lib/auth'
 import { useUserSettings } from '../../lib/settings/useUserSettings'
 import { lightThemes, darkThemes } from '../../lib/theme/registry'
 import { ITEM_SORT_OPTIONS } from '../../lib/itemSort'
@@ -11,7 +13,7 @@ import {
   type Locale,
   type ThemeMode,
 } from '@homebox/shared'
-import { Button, Field, Input, Select } from '../../ui'
+import { Button, buttonClasses, cn, Field, Input, Select } from '../../ui'
 
 // Curated locale labels used in the <select>. Each value is a valid `Intl` locale.
 const localeOptions = LOCALES.map((l) => ({ value: l, label: l }))
@@ -38,6 +40,7 @@ type Draft = {
 // left to preview.
 export function SettingsPage() {
   const { t } = useTranslation()
+  const { user } = useAuth()
   const {
     // Deliberately `storedSettings`, not the four fields below: `useUserSettings`
     // returns the *previewed* settings, and seeding the draft from those makes a
@@ -296,6 +299,13 @@ export function SettingsPage() {
           </span>
         )}
       </div>
+
+      {/* Not for a LAN visitor, who is on the shared account without its password. */}
+      {user && !user.viaLan && (
+        <Link to="/change-password" className={cn(buttonClasses(), 'self-start no-underline')}>
+          {t('settings.changePassword')}
+        </Link>
+      )}
 
       {/* Live locale preview so changes take visible effect; also gives the e2e
           (Task 10) a localized date to assert on. It follows the *stored* locale,

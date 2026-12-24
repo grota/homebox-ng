@@ -76,9 +76,9 @@ test('admin invites a user who is forced to change their password on first login
     await userPage.click('button:has-text("Change password")')
     await expect(userPage).toHaveURL(/\/items$/)
 
-    // Log out and log back in with the NEW password: no forced-change screen.
-    await userPage.request.post('/trpc/auth.logout')
-    await userPage.goto('/login')
+    // Sign out and back in with the NEW password: no forced-change screen.
+    await userPage.getByRole('button', { name: 'Sign out' }).click()
+    await expect(userPage).toHaveURL(/\/login$/)
     await userPage.fill('#email', inviting)
     await userPage.fill('#password', newPw)
     await userPage.click('button:has-text("Sign in")')

@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { NavLink, Link, Outlet } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { trpc } from '../api/trpc'
 import { useAuth } from '../lib/auth'
+import { cn } from '../ui'
 
 const navItems = [
   { to: '/items', key: 'items' },
@@ -25,6 +27,10 @@ export function Shell() {
   const { user } = useAuth()
   const [open, setOpen] = useState(false)
 
+  // A full page load rather than a navigation, so nothing the user had loaded stays in
+  // memory. It lands on the sign-in page, or on the shared account under LAN access.
+  const logout = trpc.auth.logout.useMutation({ onSuccess: () => window.location.assign('/') })
+
   const close = () => setOpen(false)
 
   const adminNav = user?.role === 'admin' ? [{ to: '/admin', key: 'admin' }] : []
@@ -32,6 +38,16 @@ export function Shell() {
   // way to their own one.
   const signInNav = user?.viaLan ? [{ to: '/login', key: 'signIn' }] : []
   const items = [...navItems, ...adminNav, ...signInNav]
+  const signOut = user && !user.viaLan && (
+    <button
+      type="button"
+      className={cn(navLinkClass({ isActive: false }), 'text-left')}
+      disabled={logout.isPending}
+      onClick={() => logout.mutate()}
+    >
+      {t('nav.signOut')}
+    </button>
+  )
 
   return (
     <div className="min-h-screen bg-bg text-text">
@@ -43,6 +59,7 @@ export function Shell() {
             {items.map((item) => (
               <NavLink key={item.to} to={item.to} className={navLinkClass}>{t(`nav.${item.key}`)}</NavLink>
             ))}
+            {signOut}
           </nav>
           {/* Hamburger, shown below md only. */}
           <button
@@ -65,8 +82,10 @@ export function Shell() {
                 {t(`nav.${item.key}`)}
               </NavLink>
             ))}
+            {signOut}
           </nav>
         )}
+        {logout.error && <p role="alert" className="px-4 pb-3 text-danger">{logout.error.message}</p>}
       </header>
 
       {/* Full width, and **each page declares its own measure**. A catalogue grid

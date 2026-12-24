@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 // The authenticated user returned by `auth.me` / `auth.login`. Mutable so tests
 // can toggle the forced-change flag or simulate a completed change.
-type MockUser = { id: number; email: string; name: string; role: string; mustChangePassword: boolean }
+type MockUser = { id: number; email: string; name: string; role: string; mustChangePassword: boolean; viaLan?: boolean }
 let mockMe: MockUser | null = null
 let mockMustChangePassword = false
 
@@ -64,6 +64,7 @@ vi.mock('../src/api/trpc', async (importOriginal) => {
 import { LoginPage } from '../src/features/auth/LoginPage'
 import { ChangePasswordPage } from '../src/features/auth/ChangePasswordPage'
 import { AppProviders } from '../src/app/AppProviders'
+import { RequireAuth } from '../src/lib/auth'
 
 // Renders the auth-related routes under a MemoryRouter so we can assert on the
 // navigation that `LoginPage` / `ChangePasswordPage` perform (which needs a real
@@ -73,7 +74,8 @@ function renderAuthRoutes(initialEntries: string[]) {
     <MemoryRouter initialEntries={initialEntries}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
-        <Route path="/change-password" element={<ChangePasswordPage />} />
+        <Route path="/change-password" element={<RequireAuth><ChangePasswordPage /></RequireAuth>} />
+        <Route path="/items" element={<RequireAuth><div>ITEMS</div></RequireAuth>} />
         <Route path="/" element={<div data-testid="home">HOME</div>} />
       </Routes>
     </MemoryRouter>
@@ -119,8 +121,21 @@ describe('auth pages', () => {
     expect(await screen.findByText('HOME')).toBeInTheDocument()
   })
 
-  it('redirects away from /change-password when the flag is not set', async () => {
+  it('holds a user with a temporary password on /change-password', async () => {
+    mockMe = { id: 1, email: 'a@b.co', name: 'A', role: 'user', mustChangePassword: true }
+    renderAuthRoutes(['/items'])
+    expect(await screen.findByLabelText('New password')).toBeInTheDocument()
+    expect(screen.queryByText('ITEMS')).not.toBeInTheDocument()
+  })
+
+  it('lets a user open /change-password without being forced to', async () => {
     mockMe = { id: 1, email: 'a@b.co', name: 'A', role: 'user', mustChangePassword: false }
+    renderAuthRoutes(['/change-password'])
+    expect(await screen.findByLabelText('New password')).toBeInTheDocument()
+  })
+
+  it('sends a LAN visitor away from /change-password: they do not have the password', async () => {
+    mockMe = { id: 1, email: 'a@b.co', name: 'A', role: 'user', mustChangePassword: false, viaLan: true }
     renderAuthRoutes(['/change-password'])
     expect(await screen.findByText('HOME')).toBeInTheDocument()
   })

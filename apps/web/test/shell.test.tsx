@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 vi.mock('react-i18next', () => ({
@@ -9,6 +9,7 @@ vi.mock('react-i18next', () => ({
 // The active user's role, mutable so the admin nav item can be toggled.
 let mockRole: string = 'user'
 let mockViaLan = false
+const logout = vi.hoisted(() => ({ mutate: vi.fn(), error: null as { message: string } | null }))
 
 // `Shell` now reads the current user via `useAuth`, so mock the tRPC module
 // (auth.me) — otherwise the real client would attempt a network call.
@@ -20,6 +21,7 @@ vi.mock('../src/api/trpc', async (importOriginal) => {
       Provider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
       auth: {
         me: { useQuery: () => ({ data: { id: 1, email: 'a@b.co', name: 'A', role: mockRole, viaLan: mockViaLan }, isLoading: false }) },
+        logout: { useMutation: () => ({ ...logout, isPending: false }) },
       },
     },
   }
@@ -31,6 +33,8 @@ describe('Shell', () => {
   beforeEach(() => {
     mockRole = 'user'
     mockViaLan = false
+    logout.mutate.mockClear()
+    logout.error = null
   })
 
   it('renders a hamburger drawer toggle for narrow viewports', () => {
@@ -54,11 +58,21 @@ describe('Shell', () => {
     mockViaLan = true
     render(<MemoryRouter><Shell /></MemoryRouter>)
     expect(screen.getByRole('link', { name: 'nav.signIn' })).toHaveAttribute('href', '/login')
+    expect(screen.queryByRole('button', { name: 'nav.signOut' })).not.toBeInTheDocument()
   })
 
-  it('does not offer it to someone who signed in with a password', () => {
+  it('offers someone who signed in with a password a way to sign out instead', () => {
     render(<MemoryRouter><Shell /></MemoryRouter>)
     expect(screen.queryByRole('link', { name: 'nav.signIn' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'nav.signOut' }))
+    expect(logout.mutate).toHaveBeenCalled()
+  })
+
+  // On a shared device, a sign-out that quietly failed leaves the account open.
+  it('says when signing out failed', () => {
+    logout.error = { message: 'boom' }
+    render(<MemoryRouter><Shell /></MemoryRouter>)
+    expect(screen.getByRole('alert')).toHaveTextContent('boom')
   })
 
   // The inverse of the assertion this test used to make, and deliberately so. The

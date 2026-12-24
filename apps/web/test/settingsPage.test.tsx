@@ -47,6 +47,9 @@ vi.mock('../src/lib/settings/useUserSettings', () => ({
   __setPreview: setPreview,
 }))
 
+const auth = vi.hoisted(() => ({ viaLan: false }))
+vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ user: { id: 1, viaLan: auth.viaLan }, isLoading: false }) }))
+
 vi.mock('../src/lib/theme/registry', () => ({
   lightThemes: [{ id: 'light-default', name: 'Homebox Light', dark: false }],
   darkThemes: [{ id: 'dark-dracula', name: 'Dracula', dark: true }],
@@ -64,6 +67,7 @@ const save = () => screen.getByRole('button', { name: 'settings.save' })
 
 beforeEach(() => {
   vi.clearAllMocks()
+  auth.viaLan = false
   preview.current = null
   settings.locale = 'en-US'
   settings.themeMode = 'auto'
@@ -79,6 +83,16 @@ beforeEach(() => {
 })
 
 describe('SettingsPage', () => {
+  it('links to the password change, but not for a LAN visitor', () => {
+    const { unmount } = renderPage()
+    expect(screen.getByRole('link', { name: 'settings.changePassword' })).toHaveAttribute('href', '/change-password')
+    unmount()
+
+    auth.viaLan = true
+    renderPage()
+    expect(screen.queryByRole('link', { name: 'settings.changePassword' })).not.toBeInTheDocument()
+  })
+
   // Every field is filled from the stored settings — including `itemsPerPage`,
   // which is the one a control can render as *empty* rather than wrong when the
   // value is missing. An `<input type="number">` with an `undefined` value shows

@@ -60,6 +60,7 @@ vi.mock('../src/api/trpc', async (importOriginal) => {
       auth: {
         me: { useQuery: () => ({ data: { id: 1, email: 'a@b.co', name: 'A', role: mockRole }, isLoading: false }) },
         requiresSetup: { useQuery: () => ({ data: { setupRequired: false }, isLoading: false }) },
+        logout: { useMutation: () => idleMutation },
       },
       users: {
         list: { useQuery: () => ({ data: [], isLoading: false }) },
