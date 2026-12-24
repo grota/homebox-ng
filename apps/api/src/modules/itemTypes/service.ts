@@ -82,12 +82,15 @@ export const updateItemType = (db: DrizzleDb, input: { id: number; name?: string
   if (input.name !== undefined) data.name = input.name
   if (input.description !== undefined) data.description = input.description
 
-  const row = Object.keys(data).length > 0 ? repo.updateType(db, input.id, data) : existing
-
   // A type rename changes `type_name` for every item that references it, so
-  // re-index those items after the write. The searchable blob only carries the
+  // re-index those items with the write. The searchable blob only carries the
   // name (not the description), so reindex only when the name changed.
-  if (input.name !== undefined) reindexItemType(db, input.id)
+  const row = db.transaction((tx) => {
+    const t = tx as unknown as DrizzleDb
+    const updated = Object.keys(data).length > 0 ? repo.updateType(t, input.id, data) : existing
+    if (input.name !== undefined) reindexItemType(t, input.id)
+    return updated
+  })
 
   return toDto(row, repo.getTypeFields(db, input.id))
 }

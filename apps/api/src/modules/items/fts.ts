@@ -1,5 +1,5 @@
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
-import { items, itemTags, tags, itemCustomFieldValues, itemTypes, locations, itemsFts } from '@homebox/db'
+import { items, itemTags, tags, itemCustomFieldValues, itemTypes, locations } from '@homebox/db'
 import type { DrizzleDb } from '@homebox/db'
 
 // Full-text search index. The searchable blob is denormalized into the FTS5
@@ -94,11 +94,17 @@ const computeBlob = (db: DrizzleDb, itemId: number): ItemSearchBlob | null => {
 }
 
 // Delete-then-insert (not an update) so stale nested content can never linger.
+//
+// The row's `rowid` is the item id. FTS5 can only look a row up by `rowid`:
+// `item_id` is unindexed, so deleting by it reads the whole table for every item.
 export const reindexItem = (db: DrizzleDb, itemId: number): void => {
   const blob = computeBlob(db, itemId)
-  db.delete(itemsFts).where(eq(itemsFts.itemId, itemId)).run()
+  db.run(sql`DELETE FROM items_fts WHERE rowid = ${itemId}`)
   if (blob) {
-    db.insert(itemsFts).values({ itemId, ...blob }).run()
+    db.run(sql`
+      INSERT INTO items_fts (rowid, item_id, name, description, tags, custom_fields, type_name, location_path)
+      VALUES (${itemId}, ${itemId}, ${blob.name}, ${blob.description}, ${blob.tags}, ${blob.customFields}, ${blob.typeName}, ${blob.locationPath})
+    `)
   }
 }
 
@@ -136,12 +142,15 @@ export const reindexLocationSubtree = (db: DrizzleDb, locationId: number): void 
 // is not searchable. Skipping here rather than relying on `computeBlob` alone
 // keeps the count this returns honest about what it did.
 export const rebuildFTS = (db: DrizzleDb): void => {
-  db.run(sql`DELETE FROM items_fts`)
-  const ids = db
-    .select({ id: items.id })
-    .from(items)
-    .where(isNull(items.trashedAt))
-    .all()
-    .map((r) => r.id)
-  for (const id of ids) reindexItem(db, id)
+  db.transaction((tx) => {
+    const t = tx as unknown as DrizzleDb
+    t.run(sql`DELETE FROM items_fts`)
+    const ids = t
+      .select({ id: items.id })
+      .from(items)
+      .where(isNull(items.trashedAt))
+      .all()
+      .map((r) => r.id)
+    for (const id of ids) reindexItem(t, id)
+  })
 }

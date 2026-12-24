@@ -155,14 +155,16 @@ export const updateLocation = (db: DrizzleDb, input: UpdateLocationInput): Locat
   if (input.description !== undefined) data.description = input.description
   if (input.parentId !== undefined) data.parentId = input.parentId
 
-  const row = Object.keys(data).length > 0 ? repo.updateLocation(db, input.id, data) : existing
-
   // A location rename, move, or description edit changes `location_path` for
   // every item in its subtree (the blob encodes the full ancestor chain, names
-  // and descriptions), so re-index those items after the write.
-  if (input.name !== undefined || input.parentId !== undefined || input.description !== undefined) {
-    reindexLocationSubtree(db, input.id)
-  }
+  // and descriptions), so re-index those items with the write.
+  const row = db.transaction((tx) => {
+    const t = tx as unknown as DrizzleDb
+    if (Object.keys(data).length === 0) return existing
+    const updated = repo.updateLocation(t, input.id, data)
+    reindexLocationSubtree(t, input.id)
+    return updated
+  })
 
   const depth = computeDepth(buildIndex(repo.listLocations(db)), row)
   return toDto(row, depth)

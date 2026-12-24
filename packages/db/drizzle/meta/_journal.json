@@ -92,6 +92,13 @@
       "when": 1790713991252,
       "tag": "0012_ambitious_blue_shield",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1798138681966,
+      "tag": "0013_key_items_fts_by_rowid",
+      "breakpoints": true
     }
   ]
 }

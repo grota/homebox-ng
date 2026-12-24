@@ -202,6 +202,14 @@ describe('fts reindex', () => {
     expect(ftsRowsFor(itemId)).toBe(0)
   })
 
+  // The delete in `reindexItem` finds the row by `rowid`.
+  it('keys each row by its item id', () => {
+    const { itemId } = seedItem({ name: 'Trowel' })
+    reindexItem(db, itemId)
+    reindexItem(db, itemId)
+    expect(db.all(sql`SELECT rowid FROM items_fts WHERE item_id = ${itemId}`)).toEqual([{ rowid: itemId }])
+  })
+
   it('rebuildFTS repopulates the whole index', () => {
     const a = seedItem({ name: 'Screwdriver' })
     const b = seedItem({ name: 'Wrench' })

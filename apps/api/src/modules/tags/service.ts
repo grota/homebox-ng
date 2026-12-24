@@ -39,7 +39,7 @@ export const assignTags = (db: DrizzleDb, input: { itemId: number; tagIds: numbe
 // this targets a specific tag by id, and rejects a rename onto another tag's
 // name with `CONFLICT` rather than letting the UNIQUE constraint surface as a
 // 500. A rename changes the FTS `tags` blob of every item carrying the tag, so
-// those items are re-indexed after the write.
+// those items are re-indexed with the write.
 export const updateTag = (db: DrizzleDb, input: { id: number; name?: string; color?: string | null }): TagDto => {
   const existing = repo.getById(db, input.id)
   if (!existing) throw new TRPCError({ code: 'NOT_FOUND' })
@@ -58,11 +58,13 @@ export const updateTag = (db: DrizzleDb, input: { id: number; name?: string; col
   // Captured before the write; the links themselves do not change, but the
   // names the blobs are built from do.
   const itemIds = input.name !== undefined ? repo.listItemIdsForTag(db, input.id) : []
-  const row = repo.updateTag(db, input.id, data)
-  if (!row) throw new TRPCError({ code: 'NOT_FOUND' })
-
-  for (const itemId of itemIds) reindexItem(db, itemId)
-  return toDto(row)
+  return db.transaction((tx) => {
+    const t = tx as unknown as DrizzleDb
+    const row = repo.updateTag(t, input.id, data)
+    if (!row) throw new TRPCError({ code: 'NOT_FOUND' })
+    for (const itemId of itemIds) reindexItem(t, itemId)
+    return toDto(row)
+  })
 }
 
 // `delete` removes the tag row; the `itemTags.tagId` FK cascades, so any
@@ -71,7 +73,10 @@ export const updateTag = (db: DrizzleDb, input: { id: number; name?: string; col
 // reindex each so the FTS `tags` blob no longer carries the deleted tag's name.
 export const deleteTag = (db: DrizzleDb, id: number): { ok: true } => {
   const itemIds = repo.listItemIdsForTag(db, id)
-  if (!repo.deleteTag(db, id)) throw new TRPCError({ code: 'NOT_FOUND' })
-  for (const itemId of itemIds) reindexItem(db, itemId)
+  db.transaction((tx) => {
+    const t = tx as unknown as DrizzleDb
+    if (!repo.deleteTag(t, id)) throw new TRPCError({ code: 'NOT_FOUND' })
+    for (const itemId of itemIds) reindexItem(t, itemId)
+  })
   return { ok: true }
 }

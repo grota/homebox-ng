@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { createDb, runMigrations, instanceSettings, users } from '../src/index'
 
 let db: ReturnType<typeof createDb>
@@ -27,6 +28,23 @@ describe('db schema', () => {
     const passwordHash = 'a'.repeat(64)
     const insert = db.insert(users).values({ name, email, passwordHash, role: 'user' }).returning().get()
     expect(insert.mustChangePassword).toBe(false)
+  })
+  it('re-keys an existing search index by item id', () => {
+    const db = createDb(':memory:')
+    runMigrations(db)
+    // Rows as they were before 0013: a rowid that has nothing to do with the item.
+    const insert = db.prepare("INSERT INTO items_fts (item_id, name, description, tags, custom_fields, type_name, location_path) VALUES (?, ?, '', '', '', '', '')")
+    insert.run(41, 'lamp')
+    insert.run(7, 'chair')
+
+    const migration = readFileSync(new URL('../drizzle/0013_key_items_fts_by_rowid.sql', import.meta.url), 'utf8')
+    for (const statement of migration.split('--> statement-breakpoint')) db.prepare(statement).run()
+
+    expect(db.prepare('SELECT rowid, item_id, name FROM items_fts ORDER BY rowid').all()).toEqual([
+      { rowid: 7, item_id: 7, name: 'chair' },
+      { rowid: 41, item_id: 41, name: 'lamp' },
+    ])
+    expect(db.prepare("SELECT rowid FROM items_fts WHERE items_fts MATCH 'lamp'").all()).toEqual([{ rowid: 41 }])
   })
   it('indexes the custom-field value lookups', () => {
     // `tbl_name` is part of the assertion, not decoration: index names are global
