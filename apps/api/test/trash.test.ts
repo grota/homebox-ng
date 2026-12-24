@@ -136,6 +136,21 @@ describe('trash lifecycle', () => {
     expect(listTrash(ctx.db).items).toHaveLength(0)
   })
 
+  // Another user can restore an item while this one still has the old trash page
+  // open: its "Delete forever" must not reach the restored item.
+  it('refuses to purge an item that is not in the trash, one at a time or in bulk', () => {
+    const ctx = setup()
+    const live = makeCatalogItem(ctx, 'Kettle')
+    const trashed = makeCatalogItem(ctx, 'Toaster')
+    trashItem(ctx.db, trashed)
+
+    expect(() => purgeItem(ctx.db, live, ctx.dataDir)).toThrowError(/not in the trash/)
+    purgeAll(ctx.db, [live, trashed], ctx.dataDir)
+
+    expect(getItem(ctx.db, live)).toBeDefined()
+    expect(getItem(ctx.db, trashed)).toBeUndefined()
+  })
+
   it('purges a selected subset and leaves the rest', async () => {
     const ctx = setup()
     const a = await makeDraft(ctx, 'a.png')

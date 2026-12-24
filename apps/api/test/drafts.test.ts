@@ -127,8 +127,9 @@ describe('drafts lifecycle', () => {
     const { db, dataDir } = ctx
     const a = await makeDraft(ctx, 'a.png')
     const b = await makeDraft(ctx, 'b.png')
-    // `a` has to be genuinely gone for this to exercise the skip: trashing it
+    // `a` has to be genuinely gone for this to exercise the skip: trashing alone
     // would leave the row in place, and the batch would never see a missing id.
+    trashDraft(db, a)
     purgeItem(db, a, dataDir)
 
     trashAll(db, [a, b])

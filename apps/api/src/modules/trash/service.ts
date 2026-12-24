@@ -34,11 +34,14 @@ export const trashItem = (db: DrizzleDb, id: number): void => {
 // this wanted, and re-trashing it would restamp `trashedAt` and move it up the
 // trash page for nothing.
 export const trashItems = (db: DrizzleDb, ids: number[]): void => {
-  for (const id of ids) {
-    const row = itemsRepo.getItem(db, id)
-    if (!row || row.trashedAt != null) continue
-    trashItem(db, id)
-  }
+  db.transaction((tx) => {
+    const t = tx as unknown as DrizzleDb
+    for (const id of ids) {
+      const row = itemsRepo.getItem(t, id)
+      if (!row || row.trashedAt != null) continue
+      trashItem(t, id)
+    }
+  })
 }
 
 // Restoring something that is not in the trash is a caller error rather than a
@@ -55,9 +58,15 @@ export const restoreItem = (db: DrizzleDb, id: number): ItemDto => {
 // The only operation in the codebase that destroys an item's photos. The row
 // delete cascades to images/fields/tags and reindexes; the files are unlinked
 // best-effort afterwards, because the DB is already consistent without them.
+//
+// Only a trashed item can be purged. The request comes from a page that may be
+// stale: another user can have restored the item since it was drawn.
 export const purgeItem = (db: DrizzleDb, id: number, dataDir: string): boolean => {
+  const row = itemsRepo.getItem(db, id)
+  if (!row) throw new TRPCError({ code: 'NOT_FOUND' })
+  if (row.trashedAt == null) throw new TRPCError({ code: 'BAD_REQUEST', message: 'item is not in the trash' })
   const images = getImagesForItem(db, id)
-  const deleted = itemsService.deleteItem(db, id) // throws NOT_FOUND; reindexes
+  const deleted = itemsService.deleteItem(db, id) // reindexes
   if (!deleted.ok) return false
   for (const image of images) {
     for (const rel of [image.originalPath, image.editedPath, image.thumbPath]) {
@@ -75,12 +84,13 @@ export const purgeItem = (db: DrizzleDb, id: number, dataDir: string): boolean =
 // `deleteItem` THROWS `NOT_FOUND` for a row that is already gone. Letting that
 // escape would leave the batch half-applied — the items before it purged, the
 // ones after it untouched, no rollback. A row that no longer exists is already
-// the outcome this loop wanted for it, so skip it. `better-sqlite3` is
-// synchronous, so nothing can purge the row between the check and the delete.
+// the outcome this loop wanted for it, so skip it. A row restored in the meantime is
+// skipped too: it is not trash any more. `better-sqlite3` is synchronous, so nothing
+// can purge or restore the row between the check and the delete.
 export const purgeAll = (db: DrizzleDb, ids: number[] | undefined, dataDir: string): void => {
   const targets = ids && ids.length > 0 ? ids : itemsRepo.listAllTrashedIds(db)
   for (const id of targets) {
-    if (!itemsRepo.getItem(db, id)) continue
+    if (itemsRepo.getItem(db, id)?.trashedAt == null) continue
     purgeItem(db, id, dataDir)
   }
 }

@@ -159,6 +159,17 @@ describe('trash page', () => {
     expect(purgeMutate).toHaveBeenCalledWith({ id: 7 })
   })
 
+  // The server refuses a purge of a row another user has restored since this page
+  // was drawn.
+  it('says why a purge was refused', async () => {
+    setRows([row({ id: 7 })])
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    purgeMutate.mockImplementationOnce(() => { throw new Error('item is not in the trash') })
+    renderPage()
+    fireEvent.click(screen.getByRole('button', { name: 'trash.purgeOne' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('item is not in the trash')
+  })
+
   it('deletes nothing when the confirmation is declined', () => {
     setRows([row({ id: 7 })])
     vi.spyOn(window, 'confirm').mockReturnValue(false)

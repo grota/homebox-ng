@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { trpc } from '../../api/trpc'
-import { Badge, Button, Card, Modal, Pagination, PhotoViewer } from '../../ui'
+import { Badge, Button, Card, LoadError, Modal, Pagination, PhotoViewer } from '../../ui'
 import { useCardPhotoCycling, usePhotoIndex } from '../../lib/photoIndex'
 import { flattenLocations, locationPathLabel, type FlatLocation } from '../../lib/locationPath'
 import { useUserSettings } from '../../lib/settings/useUserSettings'
@@ -34,16 +34,19 @@ export function TrashPage() {
   const page = Math.max(1, Number(params.get('page')) || 1)
   // The window is the user's `itemsPerPage` preference; see the items page's note.
   const { itemsPerPage } = useUserSettings()
-  const { data, isLoading } = trpc.trash.list.useQuery({ page, pageSize: itemsPerPage })
+  const { data, isLoading, error } = trpc.trash.list.useQuery({ page, pageSize: itemsPerPage })
   // The location tree, so a row can say where the thing came from as a path — which
   // is what tells you whether restoring it is right.
   const locations = trpc.locations.list.useQuery()
   const locationById = new Map(flattenLocations(locations.data ?? []).map((l) => [l.id, l]))
   const refresh = () => void utils.trash.list.invalidate()
-  const restore = trpc.trash.restore.useMutation({ onSuccess: refresh })
-  const purge = trpc.trash.purge.useMutation({ onSuccess: refresh })
-  const purgeAll = trpc.trash.purgeAll.useMutation({ onSuccess: refresh })
+  // Settled, not success: a refusal means this list is stale (someone else restored
+  // or purged the row), so it is exactly when it has to be read again.
+  const restore = trpc.trash.restore.useMutation({ onSettled: refresh })
+  const purge = trpc.trash.purge.useMutation({ onSettled: refresh })
+  const purgeAll = trpc.trash.purgeAll.useMutation({ onSettled: refresh })
   const [busy, setBusy] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
   // Which trashed thing is being peeked at, and which of its photos: the card
   // cycles its own photos, so the peek opens on the one that was showing rather
   // than always on the primary and making the reader re-find what they had picked.
@@ -75,7 +78,14 @@ export function TrashPage() {
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true)
-    try { await fn() } finally { setBusy(false) }
+    setActionError(null)
+    try {
+      await fn()
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
   }
 
   if (isLoading) return <p>Loading…</p>
@@ -85,8 +95,11 @@ export function TrashPage() {
       <h1>{t('trash.title')}</h1>
       <p className="text-sm text-text-muted">{t('trash.explainer')}</p>
 
+      <LoadError error={error} />
+      {actionError && <p role="alert" className="text-danger">{actionError}</p>}
+
       {total === 0 ? (
-        <p>{t('trash.empty')}</p>
+        data && <p>{t('trash.empty')}</p>
       ) : (
         <>
           {/* The drafts page's grid, for the same reason: a row spent the page
