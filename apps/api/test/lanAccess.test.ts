@@ -82,6 +82,12 @@ describe('the LAN session', () => {
     expect((await me({ peer: INTERNET, headers: { cookie } })).user).toBeNull()
   })
 
+  it('covers photos', async () => {
+    const photo = (peer: string) => app.inject({ method: 'GET', url: '/file/uploads/originals/none.png', remoteAddress: peer, headers: { cookie } })
+    expect((await photo(LAN)).statusCode).toBe(404)
+    expect((await photo(INTERNET)).statusCode).toBe(401)
+  })
+
   it('covers the raw upload and backup routes', async () => {
     const upload = (peer: string, headers = {}) => app.inject({ method: 'POST', url: '/upload/image', remoteAddress: peer, headers })
     // 401 is the auth gate; anything else means the request got past it.

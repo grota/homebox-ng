@@ -83,7 +83,7 @@ export function PhotoViewer({ src, alt, onSwipe }: PhotoViewerProps) {
     sceneRef.current = scene
   }, [scene])
   // A rendition row can outlive the file on disk, and `/file/*` sets no cache
-  // headers, so a 404 on re-open is a real state rather than a theoretical one.
+  // lifetime, so a 404 on re-open is a real state rather than a theoretical one.
   const [failed, setFailed] = useState(false)
   // The pointer-down that may still turn out to be a click: where it started,
   // whether it has moved past the threshold, and what it landed on. `ox`/`oy`

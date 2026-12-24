@@ -231,11 +231,12 @@ export const registerUploadRoutes = (app: FastifyInstance, { dbHolder, dataDir }
     return reply.code(200).send(row)
   })
 
-  // Public file-serving route, used by `<img src="/file/uploads/...">` tags
-  // which cannot send a Cookie header. Guards against path traversal, and serves
-  // only the `uploads/` tree: `dataDir` also holds the database and the stored
-  // backups, which must never be reachable without a session.
+  // Serves photos to `<img src="/file/uploads/...">` tags, which send the session
+  // cookie like any other request to this origin. Guards against path traversal, and
+  // serves only the `uploads/` tree: `dataDir` also holds the database and the
+  // stored backups.
   app.get('/file/*', async (req, reply) => {
+    if (!authenticate(req, dbHolder.current)) return reply.code(401).send({ error: 'UNAUTHORIZED' })
     const relpath = (req.params as { '*': string })['*']
     const abs = relpath.startsWith('uploads/') ? resolveInside(dataDir, relpath) : null
     if (!abs) return reply.code(403).send({ error: 'forbidden' })
@@ -245,6 +246,8 @@ export const registerUploadRoutes = (app: FastifyInstance, { dbHolder, dataDir }
     // origin, as whoever opened it. The sandbox stops that; `<img>` is unaffected.
     reply.header('Content-Security-Policy', "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox")
     reply.header('X-Content-Type-Options', 'nosniff')
+    // A shared cache (a reverse proxy) must not hand a photo to someone without a session.
+    reply.header('Cache-Control', 'private')
     return reply.type(type).send(createReadStream(abs))
   })
 }

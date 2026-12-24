@@ -179,10 +179,13 @@ describe('re-editing a photo', () => {
 })
 
 describe('GET /file/*', () => {
-  it('serves an uploaded photo without a session', async () => {
-    const img = await uploadImage()
-    const res = await app.inject({ method: 'GET', url: `/file/${img.originalPath}` })
+  it('serves an uploaded photo to a session, and to nobody else', async () => {
+    const url = `/file/${(await uploadImage()).originalPath}`
+    const res = await app.inject({ method: 'GET', url, headers: { cookie: adminCookie } })
     expect(res.statusCode).toBe(200)
+    // Or a caching proxy would go on serving it to everyone.
+    expect(res.headers['cache-control']).toBe('private')
+    expect((await app.inject({ method: 'GET', url })).statusCode).toBe(401)
   })
 
   it('sandboxes what it serves, so an SVG opened directly cannot run scripts', async () => {
@@ -192,7 +195,7 @@ describe('GET /file/*', () => {
     form.append('file', svg, { filename: 'x.svg', contentType: 'image/svg+xml' })
     const up = await app.inject({ method: 'POST', url: '/upload/image', headers: { cookie: adminCookie, ...form.getHeaders() }, payload: form.getBuffer() })
     expect(up.statusCode).toBe(200)
-    const res = await app.inject({ method: 'GET', url: `/file/${up.json().originalPath}` })
+    const res = await app.inject({ method: 'GET', url: `/file/${up.json().originalPath}`, headers: { cookie: adminCookie } })
     expect(res.headers['content-type']).toContain('image/svg+xml')
     expect(res.headers['content-security-policy']).toMatch(/(^|; )sandbox$/)
     expect(res.headers['x-content-type-options']).toBe('nosniff')
@@ -201,7 +204,7 @@ describe('GET /file/*', () => {
   it('refuses anything outside uploads/: the database and stored backups share dataDir', async () => {
     writeFileSync(join(dataDir, 'homebox.db'), 'db')
     for (const path of ['homebox.db', 'backups/x.tar.gz', 'uploads/../homebox.db', 'uploadsX/a.png']) {
-      const res = await app.inject({ method: 'GET', url: `/file/${path}` })
+      const res = await app.inject({ method: 'GET', url: `/file/${path}`, headers: { cookie: adminCookie } })
       expect(res.statusCode, path).toBe(403)
     }
   })
