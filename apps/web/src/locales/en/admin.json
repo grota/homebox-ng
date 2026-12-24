@@ -69,6 +69,7 @@
       "replaceWarning": "This replaces all current data.",
       "restored": "Restore complete.",
       "restoreFailed": "Restore failed.",
+      "restoreBusy": "The server is busy with a backup, a restore or a thumbnail run. Try again once it finishes.",
       "uploadFailed": "Upload failed."
     },
     "system": {

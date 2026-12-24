@@ -163,6 +163,12 @@ export function AdminBackupTab() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ restoreId }),
       })
+      // Refused, not failed: nothing was touched, and the preview is kept so the
+      // same confirm can be tried again.
+      if (res.status === 409) {
+        setError(t('admin.backup.restoreBusy'))
+        return
+      }
       if (!res.ok) throw new Error('bad status')
       setMessage(t('admin.backup.restored'))
       setPreview(null)

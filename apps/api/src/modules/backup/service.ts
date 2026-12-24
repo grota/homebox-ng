@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, renameSync, rmSync } from 'node:fs'
 import { cp, copyFile, mkdir, mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -25,8 +25,11 @@ export const createBackup = async (db: DrizzleDb, dataDir: string, destPath: str
   try {
     const dump = join(staging, 'homebox.db')
     await rawDb(db).backup(dump) // safe: handles WAL, produces a standalone file
-    // Only include the uploads tree if it exists (a fresh install may have none).
-    try { await cp(join(dataDir, 'uploads'), join(staging, 'uploads'), { recursive: true }) } catch { /* no uploads yet */ }
+    // A fresh install may have no uploads tree, and that is the only thing skipped:
+    // any other copy failure (a full disk, an unreadable photo) must fail the
+    // backup, or it would be marked completed with photos missing.
+    const uploads = join(dataDir, 'uploads')
+    if (existsSync(uploads)) await cp(uploads, join(staging, 'uploads'), { recursive: true })
     // Guarantee `staging/uploads` exists so `tar` never fails on a backup whose
     // live uploads tree is absent (a fresh install) — an empty dir keeps the
     // layout stable.
@@ -96,35 +99,70 @@ export const validateBackup = async (archivePath: string, destDir: string) => {
   }
 }
 
-// Apply a validated extraction (already at `destDir`) to the live data: close the
-// old connection, swap the dump + uploads tree, reopen. Destructive. `dbPath` is
-// optional (typed `string | undefined`) because uploads routes thread it through
-// from an optional `BuildAppOptions`; a falsy value is rejected up front.
+// Apply a validated extraction (already at `destDir`) to the live data. The instance
+// becomes exactly the backup. `dbPath` is optional (typed `string | undefined`)
+// because uploads routes thread it through from an optional `BuildAppOptions`; a
+// falsy value is rejected up front.
+//
+// Everything that can fail for an ordinary reason (no space, an unreadable file, a
+// migration) happens first, on copies beside the live data. The swap is then only
+// renames, and it is synchronous, so no request ever sees half of it.
 export const applyRestore = async (holder: DbHolder, destDir: string, dbPath: string | undefined, dataDir: string): Promise<void> => {
   if (!dbPath) throw new Error('restore requires a file-backed database path')
-  const old = holder.current
-  rawDb(old).pragma('wal_checkpoint(TRUNCATE)')
-  rawDb(old).close()
+  const uploads = join(dataDir, 'uploads')
+  const tag = randomUUID()
+  const incoming = { db: `${dbPath}.restore-${tag}`, uploads: `${uploads}.restore-${tag}` }
+  const previous = { db: `${dbPath}.previous-${tag}`, uploads: `${uploads}.previous-${tag}` }
+
   try {
-    await copyFile(join(destDir, 'homebox.db'), dbPath)
-    for (const ext of ['-wal', '-shm']) await rm(dbPath + ext, { force: true })
-    // Restore = the instance becomes exactly the backup. Wipe the live uploads tree,
-    // then copy the archive's tree (guarded: a backup may have no `uploads/` such as
-    // a fresh install). Filesystem-only — safe to run after `copyFile` while inside
-    // the try.
-    await rm(join(dataDir, 'uploads'), { recursive: true, force: true })
-    if (existsSync(join(destDir, 'uploads'))) {
-      await cp(join(destDir, 'uploads'), join(dataDir, 'uploads'), { recursive: true })
-    }
-    await mkdir(join(dataDir, 'uploads'), { recursive: true })
-    const fresh = createDb(dbPath)
-    runMigrations(fresh)
-    holder.current = fresh
+    await copyFile(join(destDir, 'homebox.db'), incoming.db)
+    // A backup may have no `uploads/` (a fresh install).
+    if (existsSync(join(destDir, 'uploads'))) await cp(join(destDir, 'uploads'), incoming.uploads, { recursive: true })
+    else await mkdir(incoming.uploads, { recursive: true })
+    const staged = createDb(incoming.db)
+    try { runMigrations(staged) } finally { rawDb(staged).close() }
+
+    swapLiveData(holder, dbPath, uploads, incoming, previous)
   } catch (err) {
-    // Never leave a closed handle: best-effort reopen; fall back to a live
-    // in-memory db so the API keeps serving rather than 500ing on every call.
-    try { holder.current = createDb(dbPath) } catch { holder.current = createDb(':memory:') }
+    await removeRestoreFiles(incoming)
     throw err
+  }
+  await removeRestoreFiles(previous)
+}
+
+type RestoreFiles = { db: string; uploads: string }
+
+const swapLiveData = (holder: DbHolder, dbPath: string, uploads: string, incoming: RestoreFiles, previous: RestoreFiles): void => {
+  const moved: [from: string, to: string][] = []
+  const move = (from: string, to: string) => {
+    renameSync(from, to)
+    moved.push([from, to])
+  }
+  rawDb(holder.current).pragma('wal_checkpoint(TRUNCATE)')
+  rawDb(holder.current).close()
+  try {
+    move(dbPath, previous.db)
+    // Already checkpointed into the main file, and a leftover would be replayed
+    // into the restored database.
+    for (const ext of ['-wal', '-shm']) rmSync(dbPath + ext, { force: true })
+    if (existsSync(uploads)) move(uploads, previous.uploads)
+    move(incoming.db, dbPath)
+    move(incoming.uploads, uploads)
+    holder.current = createDb(dbPath)
+  } catch (err) {
+    // Whatever opening the restored database left behind belongs to that file, not to
+    // the one going back in its place.
+    for (const ext of ['-wal', '-shm']) rmSync(dbPath + ext, { force: true })
+    for (const [from, to] of moved.reverse()) renameSync(to, from)
+    holder.current = createDb(dbPath)
+    throw err
+  }
+}
+
+// Best-effort: the outcome is already decided, so a leftover only costs space.
+const removeRestoreFiles = async (files: RestoreFiles): Promise<void> => {
+  for (const path of [files.db, `${files.db}-wal`, `${files.db}-shm`, files.uploads]) {
+    await rm(path, { recursive: true, force: true }).catch(() => {})
   }
 }
 

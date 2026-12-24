@@ -151,6 +151,7 @@ export const registerBackupRoutes = (app: FastifyInstance, opts: { dbHolder: DbH
   app.post('/backups', async (req, reply) => {
     if (!admin(req, reply)) return
     if (creating) return reply.code(409).send({ error: 'backup_in_progress' })
+    if (maintenance.restoring) return reply.code(409).send({ error: 'restore_in_progress' })
     creating = true
     const id = randomUUID()
     const createdAt = new Date().toISOString()
@@ -216,6 +217,11 @@ export const registerBackupRoutes = (app: FastifyInstance, opts: { dbHolder: DbH
     // replace. Refused before anything is consumed, so the confirm can be retried
     // once the run finishes.
     if (maintenance.thumbnails.status === 'running') return reply.code(409).send({ error: 'thumbnails_in_progress' })
+    // Same for a backup, which would otherwise archive half of each.
+    if (creating) return reply.code(409).send({ error: 'backup_in_progress' })
+    // The live database stays open while a restore copies its files, so a second
+    // confirm does reach this point.
+    if (maintenance.restoring) return reply.code(409).send({ error: 'restore_in_progress' })
     maintenance.restoring = true
     try {
       await applyRestore(dbHolder, dest, dbPath, dataDir)

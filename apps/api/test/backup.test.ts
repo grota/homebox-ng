@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { buildApp } from '../src/server'
-import { createDb, runMigrations } from '@homebox/db'
+import { createDb, runMigrations, users } from '@homebox/db'
 import FormData from 'form-data'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -9,7 +9,7 @@ import { existsSync, chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { gzipSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { createBackup } from '../src/modules/backup/service'
+import { applyRestore, createBackup } from '../src/modules/backup/service'
 
 const exec = promisify(execFile)
 
@@ -453,6 +453,119 @@ describe('backup & restore', () => {
       rawDb(svcDb).close()
       rmSync(root, { recursive: true, force: true })
     }
+  })
+
+  // Root reads anything, so an unreadable photo cannot be staged when running as it.
+  it.skipIf(process.getuid?.() === 0)('createBackup fails when a photo cannot be copied, rather than leaving it out', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'homebox-svc-'))
+    const srcData = join(root, 'data')
+    mkdirSync(join(srcData, 'uploads', 'originals'), { recursive: true })
+    writeFileSync(join(srcData, 'uploads', 'originals', 'ok.png'), png)
+    const unreadable = join(srcData, 'uploads', 'originals', 'unreadable.png')
+    writeFileSync(unreadable, png)
+    chmodSync(unreadable, 0o000)
+    const svcDb = createDb(join(root, 'svc.db'))
+    runMigrations(svcDb)
+    try {
+      const dest = join(root, 'out.tar.gz')
+      await expect(createBackup(svcDb, srcData, dest)).rejects.toThrow(/EACCES/)
+      expect(existsSync(dest)).toBe(false)
+    } finally {
+      rawDb(svcDb).close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  // A live instance with one user and one photo, and a validated extraction of a
+  // backup holding neither, so what survives says which of the two is live.
+  const stageRestore = () => {
+    const root = mkdtempSync(join(tmpdir(), 'homebox-svc-'))
+    const liveData = join(root, 'data')
+    const livePhoto = join(liveData, 'uploads', 'originals', 'live.png')
+    mkdirSync(dirname(livePhoto), { recursive: true })
+    writeFileSync(livePhoto, png)
+    const dbPath = join(liveData, 'homebox.db')
+    const live = createDb(dbPath)
+    runMigrations(live)
+    live.insert(users).values({ name: 'Live', email: 'live@b.co', passwordHash: 'x', role: 'admin' }).run()
+
+    const extracted = join(root, 'extracted')
+    const backupPhoto = join(extracted, 'uploads', 'originals', 'backup.png')
+    mkdirSync(dirname(backupPhoto), { recursive: true })
+    writeFileSync(backupPhoto, png)
+    const dump = createDb(join(extracted, 'homebox.db'))
+    runMigrations(dump)
+    rawDb(dump).close()
+
+    const holder = { current: live }
+    const cleanup = () => {
+      rawDb(holder.current).close()
+      rmSync(root, { recursive: true, force: true })
+    }
+    return { liveData, livePhoto, dbPath, extracted, backupPhoto, holder, cleanup }
+  }
+
+  it('applyRestore replaces the database and the photos, and leaves no copies behind', async () => {
+    const ctx = stageRestore()
+    try {
+      await applyRestore(ctx.holder, ctx.extracted, ctx.dbPath, ctx.liveData)
+      expect(ctx.holder.current.select().from(users).all()).toHaveLength(0)
+      expect(readdirSync(join(ctx.liveData, 'uploads', 'originals'))).toEqual(['backup.png'])
+      expect(readdirSync(ctx.liveData).filter((name) => /restore|previous/.test(name))).toEqual([])
+    } finally {
+      ctx.cleanup()
+    }
+  })
+
+  it.skipIf(process.getuid?.() === 0)('applyRestore leaves the live data as it was when the copy fails', async () => {
+    const ctx = stageRestore()
+    chmodSync(ctx.backupPhoto, 0o000)
+    try {
+      await expect(applyRestore(ctx.holder, ctx.extracted, ctx.dbPath, ctx.liveData)).rejects.toThrow(/EACCES/)
+      expect(ctx.holder.current.select().from(users).all().map((u) => u.name)).toEqual(['Live'])
+      expect(existsSync(ctx.livePhoto)).toBe(true)
+      expect(readdirSync(ctx.liveData).filter((name) => /restore|previous/.test(name))).toEqual([])
+    } finally {
+      ctx.cleanup()
+    }
+  })
+
+  // The other half: a failure once the live files have started to move.
+  it('applyRestore puts the live data back when the swap fails', async () => {
+    const ctx = stageRestore()
+    // The last thing the swap does is open the restored database.
+    let sets = 0
+    const holder = {
+      get current() { return ctx.holder.current },
+      set current(db) {
+        if (sets++ === 0) { rawDb(db).close(); writeFileSync(`${ctx.dbPath}-wal`, 'left over'); throw new Error('swap failed') }
+        ctx.holder.current = db
+      },
+    }
+    try {
+      await expect(applyRestore(holder, ctx.extracted, ctx.dbPath, ctx.liveData)).rejects.toThrow('swap failed')
+      expect(ctx.holder.current.select().from(users).all().map((u) => u.name)).toEqual(['Live'])
+      expect(readdirSync(join(ctx.liveData, 'uploads', 'originals'))).toEqual(['live.png'])
+      expect(readdirSync(ctx.liveData).filter((name) => /restore|previous/.test(name))).toEqual([])
+      expect(existsSync(`${ctx.dbPath}-wal`) && readFileSync(`${ctx.dbPath}-wal`, 'utf8') === 'left over').toBe(false)
+    } finally {
+      ctx.cleanup()
+    }
+  })
+
+  it('refuses a restore while a backup is running, and accepts the same confirm afterwards', async () => {
+    const { id } = await createBackupRow(adminCookie)
+    const { restoreId } = (await app.inject({ method: 'POST', url: `/backups/${id}/restore`, headers: { cookie: adminCookie } })).json()
+    const confirm = () => app.inject({ method: 'POST', url: '/backup/restore', headers: { cookie: adminCookie }, payload: { restoreId } })
+
+    const running = (await app.inject({ method: 'POST', url: '/backups', headers: { cookie: adminCookie } })).json().backup.id as string
+    const refused = await confirm()
+    expect(refused.statusCode).toBe(409)
+    expect(refused.json()).toEqual({ error: 'backup_in_progress' })
+
+    const metaFile = join(dataDir, 'backups', `${running}.json`)
+    expect(await waitFor(() => (JSON.parse(readFileSync(metaFile, 'utf8')) as { status: string }).status === 'completed')).toBe(true)
+    expect((await confirm()).statusCode).toBe(200)
   })
 
   it('POST /backups stores an archive and flips its sidecar to completed', async () => {
