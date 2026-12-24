@@ -16,6 +16,7 @@ vi.mock('../src/api/trpc', async (importOriginal) => {
   // React Query keeps a stable reference across renders; the component's
   // hydration `useEffect` depends on `[data]`, so the mock must too, otherwise
   // the effect re-runs every render and resets the edited fields.
+  const failure = { load: null as { message: string } | null }
   const settingsData = { maxUploadMb: 10, detectionProvider: 'google', detectionConfig: { model: 'gemini-x' } }
 
   return {
@@ -25,12 +26,12 @@ vi.mock('../src/api/trpc', async (importOriginal) => {
       useUtils: () => ({ instanceSettings: { get: { invalidate } } }),
       instanceSettings: {
         get: {
-          useQuery: () => ({ data: settingsData, isLoading: false }),
+          useQuery: () => failure.load ? { data: undefined, isLoading: false, error: failure.load } : { data: settingsData, isLoading: false, error: null },
         },
         update: { useMutation: () => ({ mutate: vi.fn(), mutateAsync: updateMutateAsync, isPending: false, error: null }) },
       },
     },
-    __test: { updateMutateAsync, invalidate },
+    __test: { updateMutateAsync, invalidate, failure },
   }
 })
 
@@ -56,6 +57,17 @@ describe('AdminSettingsTab', () => {
       }),
     )
     await waitFor(() => expect(m.__test.invalidate).toHaveBeenCalled())
+  })
+
+  // The form's defaults look like settings, and saving them would replace the real ones.
+  it('shows the error instead of the form when the settings did not load', async () => {
+    const m = (await import('../src/api/trpc')) as any
+    m.__test.failure.load = { message: 'boom' }
+    render(<AdminSettingsTab />)
+    m.__test.failure.load = null
+
+    expect(screen.getByRole('alert')).toHaveTextContent('boom')
+    expect(screen.queryByRole('button', { name: 'admin.settings.save' })).not.toBeInTheDocument()
   })
 
   it('does not carry a model name over to another provider', async () => {

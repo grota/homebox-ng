@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trpc } from '../../api/trpc'
 import { DETECTION_PROVIDERS, type DetectionProvider } from '@homebox/shared'
-import { Button, Field, Input } from '../../ui'
+import { Button, Field, Input, LoadError } from '../../ui'
 
 const storedModel = (config: unknown): string => {
   const model = (config as { model?: unknown } | null)?.model
@@ -16,7 +16,7 @@ const storedModel = (config: unknown): string => {
 export function AdminSettingsTab() {
   const utils = trpc.useUtils()
   const { t } = useTranslation()
-  const { data, isLoading } = trpc.instanceSettings.get.useQuery()
+  const { data, isLoading, error } = trpc.instanceSettings.get.useQuery()
   const update = trpc.instanceSettings.update.useMutation()
 
   const [maxUploadMb, setMaxUploadMb] = useState(10)
@@ -47,6 +47,8 @@ export function AdminSettingsTab() {
   }
 
   if (isLoading) return <p>Loading…</p>
+  // The form would show defaults, and saving it would replace the real settings.
+  if (!data) return <LoadError error={error} />
 
   return (
     <div className="space-y-6">
