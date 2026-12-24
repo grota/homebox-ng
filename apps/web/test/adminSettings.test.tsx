@@ -16,7 +16,7 @@ vi.mock('../src/api/trpc', async (importOriginal) => {
   // React Query keeps a stable reference across renders; the component's
   // hydration `useEffect` depends on `[data]`, so the mock must too, otherwise
   // the effect re-runs every render and resets the edited fields.
-  const settingsData = { maxUploadMb: 10, detectionProvider: 'google', detectionConfig: null }
+  const settingsData = { maxUploadMb: 10, detectionProvider: 'google', detectionConfig: { model: 'gemini-x' } }
 
   return {
     ...actual,
@@ -56,5 +56,18 @@ describe('AdminSettingsTab', () => {
       }),
     )
     await waitFor(() => expect(m.__test.invalidate).toHaveBeenCalled())
+  })
+
+  it('does not carry a model name over to another provider', async () => {
+    render(<AdminSettingsTab />)
+    const model = await screen.findByLabelText('admin.settings.model')
+    expect(model).toHaveValue('gemini-x')
+
+    fireEvent.click(screen.getByRole('radio', { name: 'admin.settings.provider.openai' }))
+    expect(model).toHaveValue('')
+
+    // A switch made by mistake costs nothing.
+    fireEvent.click(screen.getByRole('radio', { name: 'admin.settings.provider.google' }))
+    expect(model).toHaveValue('gemini-x')
   })
 })

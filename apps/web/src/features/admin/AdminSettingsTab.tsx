@@ -5,6 +5,11 @@ import { trpc } from '../../api/trpc'
 import { DETECTION_PROVIDERS, type DetectionProvider } from '@homebox/shared'
 import { Button, Field, Input } from '../../ui'
 
+const storedModel = (config: unknown): string => {
+  const model = (config as { model?: unknown } | null)?.model
+  return typeof model === 'string' ? model : ''
+}
+
 // Instance-wide settings: max upload size, detection provider, and the provider
 // sub-options persisted into the free-form `detectionConfig` object (read back by
 // each provider in `apps/api/src/modules/detection`).
@@ -23,9 +28,15 @@ export function AdminSettingsTab() {
     if (!data) return
     setMaxUploadMb(data.maxUploadMb)
     setProvider(data.detectionProvider)
-    const config = (data.detectionConfig ?? {}) as Record<string, unknown>
-    setModel(typeof config.model === 'string' ? config.model : '')
+    setModel(storedModel(data.detectionConfig))
   }, [data])
+
+  // A model name belongs to one provider, so it does not follow a switch: empty
+  // means the new provider's default. Switching back brings the stored one back.
+  const changeProvider = (next: DetectionProvider) => {
+    setProvider(next)
+    setModel(next === data?.detectionProvider ? storedModel(data.detectionConfig) : '')
+  }
 
   const handleSave = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -62,7 +73,7 @@ export function AdminSettingsTab() {
                   name="detectionProvider"
                   value={p}
                   checked={provider === p}
-                  onChange={(e) => setProvider(e.target.value as DetectionProvider)}
+                  onChange={(e) => changeProvider(e.target.value as DetectionProvider)}
                 />
                 {t(`admin.settings.provider.${p}`)}
               </label>
