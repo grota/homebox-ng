@@ -17,6 +17,9 @@ const mockItemTypes = vi.hoisted(() => {
 // created at all — the Clear case below submits with no photo, and "the create still
 // happens" is the half of it that a missing upload request cannot show.
 const mockCreate = vi.hoisted(() => ({ mutateAsync: vi.fn(async () => ({ id: 42 })) }))
+const mockUpdate = vi.hoisted(() => ({ mutateAsync: vi.fn(async (x: any) => x) }))
+// When set, `items.list` answers as a failed query does: no data, and the error.
+const mockListError = vi.hoisted(() => ({ current: null as { message: string } | null }))
 
 // mock the tRPC module so hooks resolve deterministically without a backend.
 // `Provider` is a passthrough so <AppProviders> (which renders <trpc.Provider>)
@@ -35,7 +38,7 @@ vi.mock('../src/api/trpc', async (importOriginal) => {
       items: {
         trashMany: { useMutation: () => ({ mutateAsync: vi.fn(async (x: any) => x), isPending: false, error: null }) },
         list: {
-          useQuery: () => ({
+          useQuery: () => mockListError.current ? { data: undefined, isLoading: false, error: mockListError.current } : ({
             data: {
               items: [
                 {
@@ -68,7 +71,7 @@ vi.mock('../src/api/trpc', async (importOriginal) => {
         // Resolves with an id, like the real `items.create`, so the photo
         // upload has an `itemId` to send.
         create: { useMutation: () => ({ mutateAsync: mockCreate.mutateAsync, isPending: false, error: null }) },
-        update: { useMutation: () => ({ mutateAsync: vi.fn(async (x: any) => x), isPending: false, error: null }) },
+        update: { useMutation: () => ({ mutateAsync: mockUpdate.mutateAsync, isPending: false, error: null }) },
       },
       locations: { list: { useQuery: () => ({ data: [], isLoading: false }) } },
       // Type 1 carries one `currency` custom field so the form's numeric input is
@@ -107,9 +110,19 @@ describe('catalog pages', () => {
   beforeEach(() => {
     mockItemTypes.types = mockItemTypes.seed
     mockCreate.mutateAsync.mockClear()
+    mockUpdate.mutateAsync.mockClear()
+    mockListError.current = null
     editorProps.length = 0
     global.URL.createObjectURL = vi.fn(() => 'blob:picked') as any
     global.URL.revokeObjectURL = vi.fn() as any
+  })
+
+  it('says the catalog could not be loaded, rather than that it is empty', () => {
+    mockListError.current = { message: 'boom' }
+    render(<AppProviders><ItemsPage /></AppProviders>)
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/could not load.*boom/i)
+    expect(screen.queryByText('No items yet.')).not.toBeInTheDocument()
   })
 
   // The create form is a page (ADR-0011), so there is no trigger to click here and no
@@ -201,6 +214,41 @@ describe('catalog pages', () => {
       await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
       expect(((fetchSpy.mock.calls[0][1] as RequestInit).body as FormData).get('file')).toMatchObject({ name: 'photo.jpg' })
       expect(((fetchSpy.mock.calls[1][1] as RequestInit).body as FormData).get('file')).toMatchObject({ name: 'b.png' })
+      fetchSpy.mockRestore()
+    })
+
+    // The item is saved before its photos, so a refused photo leaves a saved item and
+    // an open form. Submitting again must finish that item, not create another.
+    it('retries only the photo that failed, on the item it already created', async () => {
+      let refuse = true
+      const sent: string[] = []
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+        const { name } = (init!.body as FormData).get('file') as File
+        sent.push(name)
+        return name === 'big.png' && refuse ? new Response('{}', { status: 413 }) : new Response('{}', { status: 200 })
+      })
+      render(<AppProviders><ItemNewPage /></AppProviders>)
+
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Lamp' } })
+      fireEvent.change(screen.getByLabelText('Type'), { target: { value: '1' } })
+      fireEvent.change(screen.getByLabelText('Add edited photo'), { target: { files: [new File(['x'], 'a.png', { type: 'image/png' })] } })
+      await act(async () => {
+        editorProps.at(-1).onSave({ imageCanvas: { toBlob: (cb: any) => cb(new Blob(['c'], { type: 'image/jpeg' })) }, mimeType: 'image/jpeg' })
+      })
+      fireEvent.change(screen.getByLabelText('Add photo'), { target: { files: [new File(['y'], 'big.png', { type: 'image/png' })] } })
+      fireEvent.click(screen.getByRole('button', { name: /create item/i }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/item was saved, but a photo was not.*413/i)
+      expect(sent).toEqual(['photo.jpg', 'big.png'])
+
+      refuse = false
+      const retry = await screen.findByRole('button', { name: 'Save' })
+      await waitFor(() => expect(retry).toBeEnabled())
+      fireEvent.click(retry)
+
+      await waitFor(() => expect(sent).toEqual(['photo.jpg', 'big.png', 'big.png']))
+      expect(mockCreate.mutateAsync).toHaveBeenCalledTimes(1)
+      expect(mockUpdate.mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ id: 42, name: 'Lamp' }))
       fetchSpy.mockRestore()
     })
 

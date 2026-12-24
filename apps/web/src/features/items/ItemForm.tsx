@@ -76,6 +76,13 @@ export function ItemForm({ item, onSaved, onCancel }: ItemFormProps) {
   // closing the dialog without cropping keeps the file that was picked.
   const [cropping, setCropping] = useState<File | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // The item this form created, once it has. A photo or a tag can still fail after
+  // that, and the form stays open: the retry must update this item, not create a
+  // second one.
+  const [createdId, setCreatedId] = useState<number | null>(null)
+  const itemId = item?.id ?? createdId
+  // Covers the uploads and the tags too, not only the item write.
+  const [saving, setSaving] = useState(false)
 
   const allTypes = types.data ?? []
   const selectedType = allTypes.find((t) => t.id === itemTypeId)
@@ -146,6 +153,7 @@ export function ItemForm({ item, onSaved, onCancel }: ItemFormProps) {
       return
     }
     setError(null)
+    setSaving(true)
     const input = {
       name,
       description,
@@ -165,26 +173,33 @@ export function ItemForm({ item, onSaved, onCancel }: ItemFormProps) {
     }
 
     try {
-      const saved = item
-        ? await updateItem.mutateAsync({ id: item.id, ...input })
+      const saved = itemId != null
+        ? await updateItem.mutateAsync({ id: itemId, ...input })
         : await createItem.mutateAsync(input)
+      if (itemId == null) setCreatedId(saved.id)
 
       // Create/edit-then-upload: both mutations return the item DTO, so
       // `saved.id` is the `itemId` the upload route needs. The item write has
       // already committed at this point, so a failed upload reports the error
       // but does not roll the item back. Each picked file uploads on its own —
       // the order carries no meaning, and one failing takes neither the other
-      // nor the item with it.
+      // nor the item with it. One that landed is cleared, so a retry sends only
+      // what is missing.
       let uploadError: string | null = null
-      for (const file of [photo, plainPhoto]) {
+      for (const [file, clear] of [[photo, clearPhoto], [plainPhoto, clearPlainPhoto]] as const) {
         if (!file) continue
         try {
           await uploadImage(saved.id, file)
+          clear()
         } catch (err) {
           uploadError = err instanceof Error ? err.message : 'Upload failed'
         }
       }
-      if (uploadError) throw new Error(uploadError)
+      if (uploadError) {
+        // The item is in the catalog even though the form is not done.
+        utils.items.list.invalidate()
+        throw new Error(`The item was saved, but a photo was not. ${uploadError}`)
+      }
 
       // Same shape of trade-off for the tags: a second, non-atomic call whose
       // failure leaves the item itself saved. Skipped when the set is unchanged,
@@ -196,6 +211,8 @@ export function ItemForm({ item, onSaved, onCancel }: ItemFormProps) {
       onSaved?.(saved)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Save failed')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -424,8 +441,8 @@ export function ItemForm({ item, onSaved, onCancel }: ItemFormProps) {
       {error && <p role="alert" className="text-danger">{error}</p>}
 
       <div className="flex gap-2">
-        <Button type="submit" variant="primary" disabled={createItem.isPending || updateItem.isPending}>
-          {item ? 'Save' : 'Create item'}
+        <Button type="submit" variant="primary" disabled={saving}>
+          {itemId != null ? 'Save' : 'Create item'}
         </Button>
         {onCancel && (
           <Button type="button" onClick={onCancel}>
